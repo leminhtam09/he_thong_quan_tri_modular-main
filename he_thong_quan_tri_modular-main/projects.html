@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="vi" class="h-full bg-slate-950 text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản Lý Dự Án - AI PM</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="h-full flex flex-col overflow-hidden">
+    <header id="shared-header"></header>
+    <div class="flex flex-1 overflow-hidden">
+        <aside id="shared-sidebar"></aside>
+        <main class="flex-1 overflow-y-auto bg-slate-950 p-8 space-y-8">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-2xl font-extrabold tracking-tight">Quản Lý Dự Án</h2>
+                    <p class="text-slate-400 text-sm">Khởi tạo và cấu trúc hóa các tiến trình dự án hiện tại.</p>
+                </div>
+                <button onclick="toggleModal('modal-project', true)" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-4 rounded-xl text-sm transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Thêm Dự Án Mới
+                </button>
+            </div>
+
+            <!-- TABLE -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-800 text-xs font-bold text-slate-400 uppercase tracking-wider bg-slate-900/50">
+                            <th class="p-4 pl-6">Mã Dự Án</th>
+                            <th class="p-4">Tên Dự Án</th>
+                            <th class="p-4">Trạng Thái</th>
+                            <th class="p-4 text-center">Tiến Độ Tasks</th>
+                            <th class="p-4 pr-6 text-right">Thao Tác</th>
+                        </tr>
+                    </thead>
+                    <tbody id="projects-table-body" class="divide-y divide-slate-800"></tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <!-- MODAL -->
+    <div id="modal-project" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 hidden">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-md p-6 rounded-2xl space-y-6">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold">Thêm Dự Án Mới</h3>
+                <button onclick="toggleModal('modal-project', false)" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form id="form-project" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Mã Dự Án</label>
+                    <input type="text" id="project-code" required placeholder="E.g., PROJ03" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Tên Dự Án</label>
+                    <input type="text" id="project-name" required placeholder="E.g., App Mobile iOS" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div class="flex gap-4 pt-4">
+                    <button type="button" onclick="toggleModal('modal-project', false)" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2.5 px-4 rounded-xl text-sm font-bold transition-all">Hủy</button>
+                    <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-500 py-2.5 px-4 rounded-xl text-sm font-bold text-white transition-all">Lưu Dự Án</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="js/components.js"></script>
+    <script type="module">
+        import { loadDatabase, saveDatabase } from './js/database.js';
+
+        function renderProjects() {
+            const state = loadDatabase();
+            const body = document.getElementById("projects-table-body");
+            body.innerHTML = "";
+
+            state.projects.forEach(p => {
+                const projTasks = state.tasks.filter(t => t.projectId === p.id);
+                const projDone = projTasks.filter(t => t.status === "Done").length;
+                const progressPercent = projTasks.length > 0 ? Math.round((projDone / projTasks.length) * 100) : 0;
+
+                const tr = document.createElement("tr");
+                tr.className = "hover:bg-slate-900/40 transition-all text-sm";
+                tr.innerHTML = `
+                    <td class="p-4 pl-6 font-mono text-xs font-bold text-indigo-400">${p.code}</td>
+                    <td class="p-4 font-semibold text-slate-100">${p.name}</td>
+                    <td class="p-4">
+                        <span class="px-2.5 py-1 text-xs rounded-full font-bold ${p.status === 'Done' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'}">
+                            ${p.status}
+                        </span>
+                    </td>
+                    <td class="p-4">
+                        <div class="flex items-center justify-center gap-3">
+                            <div class="w-24 bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                                <div class="bg-indigo-500 h-full" style="width: ${progressPercent}%"></div>
+                            </div>
+                            <span class="text-xs font-semibold text-slate-400">${progressPercent}%</span>
+                        </div>
+                    </td>
+                    <td class="p-4 pr-6 text-right">
+                        <button class="text-slate-500 hover:text-rose-400 transition-all text-sm btn-delete" data-id="${p.id}"><i class="fa-regular fa-trash-can"></i> Xóa</button>
+                    </td>
+                `;
+                body.appendChild(tr);
+            });
+
+            // Re-attach listeners
+            document.querySelectorAll(".btn-delete").forEach(btn => {
+                btn.addEventListener("click", (e) => {
+                    const id = e.currentTarget.getAttribute("data-id");
+                    if(confirm("Bạn muốn xóa dự án này cùng các tasks của nó?")) {
+                        let currentDb = loadDatabase();
+                        currentDb.projects = currentDb.projects.filter(p => p.id !== id);
+                        currentDb.tasks = currentDb.tasks.filter(t => t.projectId !== id);
+                        saveDatabase(currentDb);
+                        renderProjects();
+                    }
+                });
+            });
+        }
+
+        document.getElementById("form-project").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const code = document.getElementById("project-code").value.trim().toUpperCase();
+            const name = document.getElementById("project-name").value.trim();
+
+            let currentDb = loadDatabase();
+            currentDb.projects.push({
+                id: "p_" + Date.now(),
+                code,
+                name,
+                status: "Planning"
+            });
+            saveDatabase(currentDb);
+            document.getElementById("form-project").reset();
+            toggleModal('modal-project', false);
+            renderProjects();
+        });
+
+        document.addEventListener("DOMContentLoaded", renderProjects);
+    </script>
+</body>
+</html>

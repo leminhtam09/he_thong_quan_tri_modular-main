@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="vi" class="h-full bg-slate-950 text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đăng nhập / Đăng ký - AI PM</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome & Fonts -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- React & ReactDOM via CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Firebase SDK (Modular v9) (dynamic import để tránh lỗi window.* chưa kịp gán) -->
+</head>
+
+<body class="h-full flex flex-col overflow-hidden">
+    <div id="root" class="h-full w-full"></div>
+
+    <!-- CODE REACT ĐƯỢC VIẾT TRỰC TIẾP TRONG THẺ SCRIPT NÀY -->
+    <!-- Dùng Babel để parse JSX nếu đã tải thành công -->
+    <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+        const { useState } = React;
+
+
+        // NOTE: Prevent React JSX parser issues if Babel fails to load for any reason.
+        // This file relies on using React.createElement via JSX runtime in the browser.
+
+
+        function AuthApp() {
+            const [isLogin, setIsLogin] = useState(true);
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [displayName, setDisplayName] = useState('');
+            const [errorMsg, setErrorMsg] = useState('');
+            const [isLoading, setIsLoading] = useState(false);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setErrorMsg('');
+                setIsLoading(true);
+
+                try {
+                    // Dynamic import để đảm bảo hàm luôn tồn tại tại thời điểm submit
+                    const [{ auth }, {
+                        signInWithEmailAndPassword,
+                        createUserWithEmailAndPassword,
+                        updateProfile
+                    }] = await Promise.all([
+                        import('./js/firebase.js'),
+                        import('https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js')
+                    ]);
+
+                    if (isLogin) {
+                        await signInWithEmailAndPassword(auth, email, password);
+                        alert("Đăng nhập thành công!");
+                        window.location.href = "index.html"; // Chuyển về trang chủ
+                    } else {
+                        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+                        await updateProfile(userCredential.user, { displayName: displayName });
+                        alert("Đăng ký thành công!");
+                        window.location.href = "index.html"; // Chuyển về trang chủ
+                    }
+                } catch (error) {
+                    console.error(error);
+                    if (error.code === 'auth/email-already-in-use') setErrorMsg('Email này đã được sử dụng!');
+                    else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') setErrorMsg('Sai email hoặc mật khẩu!');
+                    else if (error.code === 'auth/user-not-found') setErrorMsg('Không tìm thấy tài khoản này!');
+                    else setErrorMsg('Có lỗi xảy ra: ' + error.message);
+                } finally {
+                    setIsLoading(false);
+                }
+            };
+
+            return (
+                <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4 relative overflow-hidden w-full">
+                    {/* Hiệu ứng sáng Neon */}
+                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-cyan-500/20 rounded-full blur-[120px] pointer-events-none"></div>
+                    
+                    <div className="relative w-full max-w-md bg-slate-900/80 backdrop-blur-xl border border-slate-700/50 p-8 rounded-3xl shadow-[0_0_40px_rgba(0,0,0,0.8)] z-10">
+                        <div className="text-center mb-8">
+                            <div className="inline-block p-4 rounded-full bg-slate-950 border border-slate-800 mb-4 shadow-[0_0_20px_rgba(34,211,238,0.2)]">
+                                <i className="fa-solid fa-layer-group text-3xl text-cyan-400 drop-shadow-[0_0_12px_rgba(34,211,238,0.9)]"></i>
+                            </div>
+                            <h2 className="text-3xl font-extrabold tracking-tight text-white">
+                                {isLogin ? 'Mừng trở lại!' : 'Tạo tài khoản'}
+                            </h2>
+                        </div>
+
+                        {errorMsg && (
+                            <div className="bg-rose-500/10 border border-rose-500 text-rose-400 p-3 rounded-lg text-sm mb-4 text-center">
+                                {errorMsg}
+                            </div>
+                        )}
+
+                        <form className="space-y-5" onSubmit={handleSubmit}>
+                            {!isLogin && (
+                                <div className="space-y-2">
+                                    <label className="text-sm font-semibold text-slate-300">Tên hiển thị</label>
+                                    <div className="relative group">
+                                        <i className="fa-solid fa-user absolute left-4 top-3.5 text-slate-500 group-focus-within:text-cyan-400 transition-colors"></i>
+                                        <input required type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Nguyễn Văn A" className="w-full bg-slate-950/50 border border-slate-800 rounded-xl py-3 pl-11 pr-4 text-white focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" />
+                                    </div>
+                                </div>
+                            )}
+                            
+                            <div className="space-y-2">
+                                <label className="text-sm font-semibold text-slate-300">Email</label>
+                                <div className="relative group">
+                                    <i className="fa-solid fa-envelope absolute left-4 top-3.5 text-slate-500 group-focus-within:text-cyan-400 transition-colors"></i>
+                                    <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="admin@aipm.vn" className="w-full bg-slate-950/50 border border-slate-800 rounded-xl py-3 pl-11 pr-4 text-white focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="text-sm font-semibold text-slate-300">Mật khẩu</label>
+                                <div className="relative group">
+                                    <i className="fa-solid fa-lock absolute left-4 top-3.5 text-slate-500 group-focus-within:text-cyan-400 transition-colors"></i>
+                                    <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" minLength="6" className="w-full bg-slate-950/50 border border-slate-800 rounded-xl py-3 pl-11 pr-4 text-white focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" />
+                                </div>
+                            </div>
+
+                            <button disabled={isLoading} className="w-full mt-6 bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-slate-950 font-extrabold py-3.5 px-4 rounded-xl text-sm shadow-[0_0_20px_rgba(34,211,238,0.5)] transition-all">
+                                {isLoading ? 'ĐANG XỬ LÝ...' : (isLogin ? 'ĐĂNG NHẬP' : 'ĐĂNG KÝ')}
+                            </button>
+                        </form>
+
+                        <div className="mt-8 text-center">
+                            <button type="button" onClick={() => { setIsLogin(!isLogin); setErrorMsg(''); }} className="text-sm text-slate-400 hover:text-cyan-400 transition-colors">
+                                {isLogin ? 'Chưa có tài khoản? Đăng ký ngay' : 'Đã có tài khoản? Đăng nhập'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<AuthApp />);
+    </script>
+</body>
+</html>"""
+
+with open("auth.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
+
+print("[file-tag: auth.html]")

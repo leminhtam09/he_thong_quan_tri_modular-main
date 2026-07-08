@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="vi" class="h-full bg-slate-950 text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản Lý Nhân Sự - AI PM</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="h-full flex flex-col overflow-hidden">
+    <header id="shared-header"></header>
+    <div class="flex flex-1 overflow-hidden">
+        <aside id="shared-sidebar"></aside>
+        <main class="flex-1 overflow-y-auto bg-slate-950 p-8 space-y-8">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-2xl font-extrabold tracking-tight">Quản Lý Nhân Sự</h2>
+                    <p class="text-slate-400 text-sm">Quản lý chuyên môn (Skills) và thiết lập hạn mức chịu tải công việc.</p>
+                </div>
+                <button onclick="toggleModal('modal-member', true)" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-4 rounded-xl text-sm transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Thêm Nhân Sự Mới
+                </button>
+            </div>
+
+            <!-- GRID -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6" id="members-grid"></div>
+        </main>
+    </div>
+
+    <!-- MODAL -->
+    <div id="modal-member" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 hidden">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-md p-6 rounded-2xl space-y-6">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold">Thêm Nhân Sự Mới</h3>
+                <button onclick="toggleModal('modal-member', false)" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form id="form-member" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Tên Thành Viên</label>
+                    <input type="text" id="member-name" required placeholder="E.g., Nguyễn Văn A" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Vai Trò</label>
+                    <input type="text" id="member-role" required placeholder="E.g., Lead Web Developer" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Kỹ Năng Chuyên Môn (Phân cách bằng dấu phẩy)</label>
+                    <input type="text" id="member-skills" required placeholder="E.g., HTML, CSS, JS, Testing" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Giới Hạn Tải Tasks Cùng Lúc</label>
+                    <input type="number" id="member-max-workload" required min="1" max="10" placeholder="E.g., 4" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div class="flex gap-4 pt-4">
+                    <button type="button" onclick="toggleModal('modal-member', false)" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2.5 px-4 rounded-xl text-sm font-bold transition-all">Hủy</button>
+                    <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-500 py-2.5 px-4 rounded-xl text-sm font-bold text-white transition-all">Thêm Nhân Sự</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="js/components.js"></script>
+    <script type="module">
+        import { loadDatabase, saveDatabase } from './js/database.js';
+
+        function renderMembers() {
+            const state = loadDatabase();
+            const grid = document.getElementById("members-grid");
+            grid.innerHTML = "";
+
+            state.members.forEach(m => {
+                const activeCount = state.tasks.filter(t => t.assignedTo === m.id && t.status !== "Done").length;
+                const skillBadges = m.skills.map(s => `<span class="bg-slate-800 text-slate-300 px-2 py-0.5 rounded text-[11px] border border-slate-700 font-bold">${s}</span>`).join(" ");
+
+                grid.innerHTML += `
+                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 relative overflow-hidden">
+                        <div class="flex items-start justify-between">
+                            <div>
+                                <h3 class="font-extrabold text-white text-base">${m.name}</h3>
+                                <p class="text-xs text-indigo-400 font-medium">${m.role}</p>
+                            </div>
+                            <span class="text-xs font-extrabold px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-slate-300">
+                                Hạn mức: ${m.maxWorkload}
+                            </span>
+                        </div>
+                        <div class="space-y-1">
+                            <span class="text-[10px] font-bold uppercase text-slate-400 block">Kỹ năng chuyên môn</span>
+                            <div class="flex flex-wrap gap-1.5">${skillBadges}</div>
+                        </div>
+                        <div class="pt-3 border-t border-slate-800 flex items-center justify-between text-xs">
+                            <span class="text-slate-400">Đang thực hiện: <strong>${activeCount} tasks</strong></span>
+                            <button class="text-slate-500 hover:text-rose-400 transition-all btn-delete-mem" data-id="${m.id}"><i class="fa-regular fa-trash-can"></i> Gỡ bỏ</button>
+                        </div>
+                    </div>`;
+            });
+
+            document.querySelectorAll(".btn-delete-mem").forEach(btn => {
+                btn.addEventListener("click", (e) => {
+                    const id = e.currentTarget.getAttribute("data-id");
+                    if (confirm("Gỡ bỏ nhân sự này? Các task của họ sẽ chuyển về trạng thái Chưa Giao.")) {
+                        let currentDb = loadDatabase();
+                        currentDb.members = currentDb.members.filter(m => m.id !== id);
+                        currentDb.tasks.forEach(t => {
+                            if (t.assignedTo === id) {
+                                t.assignedTo = "None";
+                                t.status = "To-Do";
+                            }
+                        });
+                        saveDatabase(currentDb);
+                        renderMembers();
+                    }
+                });
+            });
+        }
+
+        document.getElementById("form-member").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const name = document.getElementById("member-name").value.trim();
+            const role = document.getElementById("member-role").value.trim();
+            const skillsRaw = document.getElementById("member-skills").value;
+            const maxWorkload = parseInt(document.getElementById("member-max-workload").value);
+
+            const skills = skillsRaw.split(",").map(s => s.trim()).filter(Boolean);
+
+            let currentDb = loadDatabase();
+            currentDb.members.push({
+                id: "m_" + Date.now(),
+                name,
+                role,
+                skills,
+                maxWorkload: maxWorkload || 4
+            });
+            saveDatabase(currentDb);
+            document.getElementById("form-member").reset();
+            toggleModal("modal-member", false);
+            renderMembers();
+        });
+
+        document.addEventListener("DOMContentLoaded", renderMembers);
+    </script>
+</body>
+</html>
