@@ -4,9 +4,16 @@ export function runAIEngineForTask(task, state) {
     const currentLogs = [];
     currentLogs.push(`[PHÂN TÍCH] Bắt đầu gán việc AI cho: "${task.name}" (Yêu cầu kỹ năng: ${task.skill})`);
 
-    let candidates = state.members.filter(m => {
-        return m.skills.some(skill => skill.toLowerCase() === task.skill.toLowerCase());
+    // Enforce Project Membership: only allow candidates that are present in task's project.projectMembers
+    const proj = (state.projects || []).find(p => p.id === task.projectId);
+    const allowedMemberIds = new Set(Array.isArray(proj?.projectMembers) ? proj.projectMembers : []);
+
+    let candidates = (state.members || []).filter(m => {
+        const skillOk = m.skills?.some(skill => String(skill).toLowerCase() === String(task.skill).toLowerCase());
+        const memberOk = allowedMemberIds.has(m.id);
+        return skillOk && memberOk;
     });
+
 
     if (candidates.length === 0) {
         currentLogs.push(`[CẢNH BÁO] Không tìm thấy thành viên nào có kỹ năng: "${task.skill}". Phân việc thất bại.`);

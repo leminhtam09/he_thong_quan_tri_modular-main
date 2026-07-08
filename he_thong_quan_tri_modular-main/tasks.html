@@ -73,7 +73,14 @@
                     <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Kỹ Năng Cần Thiết (1 từ khóa)</label>
                     <input type="text" id="task-skill" required placeholder="E.g., JS, Backend, Design" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
                 </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Người Đảm Nhận</label>
+                    <select id="task-assigned-to" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                        <option value="None" selected>Chưa được giao</option>
+                    </select>
+                </div>
                 <div class="flex gap-4 pt-4">
+
                     <button type="button" onclick="toggleModal('modal-task', false)" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2.5 px-4 rounded-xl text-sm font-bold transition-all">Hủy</button>
                     <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-500 py-2.5 px-4 rounded-xl text-sm font-bold text-white transition-all">Khởi Tạo Task</button>
                 </div>
@@ -86,18 +93,90 @@
         import { loadDatabase, saveDatabase } from './js/database.js';
         import { runAIEngineForTask } from './js/ai-engine.js';
 
+        function enforceProjectMembersForTasks(db) {
+            if (!db || !Array.isArray(db.tasks) || !Array.isArray(db.projects)) return;
+
+            let changed = false;
+            const projects = db.projects;
+
+            db.tasks.forEach(t => {
+                const proj = projects.find(p => p.id === t.projectId);
+                if (!proj) return;
+
+                const allowed = new Set(Array.isArray(proj.projectMembers) ? proj.projectMembers : []);
+                const assignee = t.assignedTo;
+
+                if (assignee && assignee !== "None" && !allowed.has(assignee)) {
+                    t.assignedTo = "None";
+                    if (t.status !== "Done") {
+                        // giữ status như hiện tại; chỉ đảm bảo gán lại cho đúng quyền
+                    }
+                    changed = true;
+                }
+            });
+
+            if (changed) saveDatabase(db);
+        }
+
+
+        function getCurrentUser() {
+            const cached = sessionStorage.getItem("ai_pm_currentUser");
+            if (cached) {
+                try { return JSON.parse(cached); } catch (_) {}
+            }
+            return null;
+        }
+
+        function getUnlockKey(projectId) {
+            return `stealth_unlock:${projectId}`;
+        }
+
+        function isProjectUnlocked(project) {
+            if (!project || !project.isSecret) return true;
+            return sessionStorage.getItem(getUnlockKey(project.id)) === "1";
+        }
+
+        function canCurrentUserSeeProject(project) {
+            if (!project) return false;
+            if (!project.isSecret) return true;
+
+            const user = getCurrentUser();
+            const uid = user?.uid ? String(user.uid).toLowerCase().trim() : null;
+            const email = user?.email ? String(user.email).toLowerCase().trim() : null;
+
+            const allowed = Array.isArray(project.allowedManagers) ? project.allowedManagers : [];
+            const allowedNormalized = allowed.map(x => String(x).toLowerCase().trim());
+
+            const uidOk = uid ? allowedNormalized.includes(uid) : false;
+            const emailOk = email ? allowedNormalized.includes(email) : false;
+
+            return uidOk || emailOk || isProjectUnlocked(project);
+        }
+
         function renderTasks() {
-            const state = loadDatabase();
+            let state = loadDatabase();
+            enforceProjectMembersForTasks(state);
+
+            // Note: modal selects are populated later in renderTasks() after we render project options.
+            // This prevents cases where task-project-select value/options are still empty.
+            renderAssignedToForSelectedProject();
+
+
             const body = document.getElementById("tasks-table-body");
             body.innerHTML = "";
 
+            const visibleProjects = state.projects.filter(p => canCurrentUserSeeProject(p));
+
             const projMap = {};
-            state.projects.forEach(p => projMap[p.id] = p.name);
+            visibleProjects.forEach(p => projMap[p.id] = p.name);
+
 
             const memberMap = { "None": "Chưa được giao" };
             state.members.forEach(m => memberMap[m.id] = m.name);
 
-            state.tasks.forEach(t => {
+            // Filter tasks theo project stealth (không render task thuộc project ẩn)
+            const visibleProjectIds = new Set(visibleProjects.map(p => p.id));
+            state.tasks.filter(t => visibleProjectIds.has(t.projectId)).forEach(t => {
                 const ownerName = memberMap[t.assignedTo || "None"];
                 let priorityClass = "text-blue-400 bg-blue-500/10 border-blue-500/20";
                 if (t.priority === "Cao") priorityClass = "text-rose-400 bg-rose-500/10 border-rose-500/20";
@@ -136,9 +215,17 @@
             // Set up modal project select options
             const selectProj = document.getElementById("task-project-select");
             selectProj.innerHTML = "";
-            state.projects.forEach(p => {
+            visibleProjects.forEach(p => {
                 selectProj.innerHTML += `<option value="${p.id}">${p.name}</option>`;
             });
+
+            // Ensure modal selects always have a valid default value
+            // (prevents assigned-to select being empty when user opens modal)
+            if (!selectProj.value && visibleProjects.length > 0) {
+                selectProj.value = visibleProjects[0].id;
+            }
+            // Re-render assignee options based on current selected project
+            renderAssignedToForSelectedProject();
 
             // Handlers
             document.querySelectorAll(".select-status").forEach(select => {
@@ -146,6 +233,11 @@
                     let currentDb = loadDatabase();
                     let t = currentDb.tasks.find(task => task.id === e.target.getAttribute("data-id"));
                     if(t) {
+                        const proj = (currentDb.projects || []).find(p => p.id === t.projectId);
+                        if (proj && !canCurrentUserSeeProject(proj)) {
+                            alert("Không có quyền cập nhật task thuộc dự án ẩn.");
+                            return;
+                        }
                         t.status = e.target.value;
                         saveDatabase(currentDb);
                         renderTasks();
@@ -158,6 +250,11 @@
                     let currentDb = loadDatabase();
                     let t = currentDb.tasks.find(task => task.id === e.currentTarget.getAttribute("data-id"));
                     if(t) {
+                        const proj = (currentDb.projects || []).find(p => p.id === t.projectId);
+                        if (proj && !canCurrentUserSeeProject(proj)) {
+                            alert("Không có quyền gán task thuộc dự án ẩn.");
+                            return;
+                        }
                         const result = runAIEngineForTask(t, currentDb);
                         if(result.bestMemberId) {
                             t.assignedTo = result.bestMemberId;
@@ -177,6 +274,14 @@
                     const id = e.currentTarget.getAttribute("data-id");
                     if(confirm("Xóa công việc này?")) {
                         let currentDb = loadDatabase();
+                        const t = (currentDb.tasks || []).find(x => x.id === id);
+                        if (t) {
+                            const proj = (currentDb.projects || []).find(p => p.id === t.projectId);
+                            if (proj && !canCurrentUserSeeProject(proj)) {
+                                alert("Không có quyền xóa task thuộc dự án ẩn.");
+                                return;
+                            }
+                        }
                         currentDb.tasks = currentDb.tasks.filter(t => t.id !== id);
                         saveDatabase(currentDb);
                         renderTasks();
@@ -185,10 +290,43 @@
             });
         }
 
+        function renderAssignedToForSelectedProject() {
+            const projectId = document.getElementById("task-project-select")?.value;
+            if (!projectId) return;
+
+            const db = loadDatabase();
+            const proj = (db.projects || []).find(p => p.id === projectId);
+            const allowed = new Set(Array.isArray(proj?.projectMembers) ? proj.projectMembers : []);
+
+            const select = document.getElementById("task-assigned-to");
+            if (!select) return;
+
+            const current = select.value;
+            select.innerHTML = `<option value="None" selected>Chưa được giao</option>`;
+
+            (db.members || []).forEach(m => {
+                if (allowed.has(m.id)) {
+                    const opt = document.createElement("option");
+                    opt.value = m.id;
+                    opt.textContent = m.name;
+                    select.appendChild(opt);
+                }
+            });
+
+            if (current && current !== "None" && allowed.has(current)) {
+                select.value = current;
+            }
+        }
+
+        document.getElementById("task-project-select").addEventListener("change", () => {
+            renderAssignedToForSelectedProject();
+        });
+
         document.getElementById("form-task").addEventListener("submit", (e) => {
             e.preventDefault();
             const name = document.getElementById("task-name").value.trim();
             const projectId = document.getElementById("task-project-select").value;
+
             const priority = document.getElementById("task-priority").value;
             const skill = document.getElementById("task-skill").value.trim();
 
@@ -199,7 +337,8 @@
                 projectId,
                 priority,
                 skill,
-                assignedTo: "None",
+                assignedTo: document.getElementById("task-assigned-to").value || "None",
+
                 status: "To-Do"
             });
             saveDatabase(currentDb);

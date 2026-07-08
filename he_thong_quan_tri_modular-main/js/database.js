@@ -1,8 +1,8 @@
 // Mock Cơ sở dữ liệu (Khởi tạo ban đầu)
 const INITIAL_DATA = {
     projects: [
-        { id: "p1", code: "PROJ01", name: "Xây Dựng Website Core", status: "Đang làm" },
-        { id: "p2", code: "PROJ02", name: "Tích Hợp API Ví Điện Tử", status: "Planning" }
+        { id: "p1", code: "PROJ01", name: "Xây Dựng Website Core", status: "Đang làm", projectMembers: ["m1","m2","m3"] },
+        { id: "p2", code: "PROJ02", name: "Tích Hợp API Ví Điện Tử", status: "Planning", projectMembers: ["m1","m4"] }
     ],
     members: [
         { id: "m1", name: "Nguyễn Văn A", role: "Lead Developer", skills: ["JS", "Backend", "HTML"], maxWorkload: 5 },

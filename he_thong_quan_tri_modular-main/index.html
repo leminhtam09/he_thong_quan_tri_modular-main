@@ -216,10 +216,48 @@
                     const statUnassignedEl = document.getElementById("stat-unassigned");
                     const statCompletedEl = document.getElementById("stat-completed");
 
-                    if (statProjectsEl) statProjectsEl.innerText = projects.length;
+                    function getCurrentUser() {
+                        const cached = sessionStorage.getItem("ai_pm_currentUser");
+                        if (cached) {
+                            try { return JSON.parse(cached); } catch (_) {}
+                        }
+                        return null;
+                    }
+
+                    function getUnlockKey(projectId) {
+                        return `stealth_unlock:${projectId}`;
+                    }
+
+                    function isProjectUnlocked(project) {
+                        if (!project || !project.isSecret) return true;
+                        return sessionStorage.getItem(getUnlockKey(project.id)) === "1";
+                    }
+
+                    function canCurrentUserSeeProject(project) {
+                        if (!project) return false;
+                        if (!project.isSecret) return true;
+
+                        const user = getCurrentUser();
+                        const uid = user?.uid ? String(user.uid).toLowerCase().trim() : null;
+                        const email = user?.email ? String(user.email).toLowerCase().trim() : null;
+
+                        const allowed = Array.isArray(project.allowedManagers) ? project.allowedManagers : [];
+                        const allowedNormalized = allowed.map(x => String(x).toLowerCase().trim());
+
+                        const uidOk = uid ? allowedNormalized.includes(uid) : false;
+                        const emailOk = email ? allowedNormalized.includes(email) : false;
+
+                        return uidOk || emailOk || isProjectUnlocked(project);
+                    }
+
+                    const visibleProjectIds = new Set(projects.filter(p => canCurrentUserSeeProject(p)).map(p => p.id));
+                    const visibleTasks = tasks.filter(t => visibleProjectIds.has(t.projectId));
+
+                    if (statProjectsEl) statProjectsEl.innerText = [...visibleProjectIds].length;
                     if (statMembersEl) statMembersEl.innerText = members.length;
-                    if (statUnassignedEl) statUnassignedEl.innerText = tasks.filter(t => t.assignedTo === "None" || !t.assignedTo).length;
-                    if (statCompletedEl) statCompletedEl.innerText = tasks.filter(t => t.status === "Done").length;
+                    if (statUnassignedEl) statUnassignedEl.innerText = visibleTasks.filter(t => t.assignedTo === "None" || !t.assignedTo).length;
+                    if (statCompletedEl) statCompletedEl.innerText = visibleTasks.filter(t => t.status === "Done").length;
+
 
                     const workloadContainer = document.getElementById("dashboard-members-workload");
                     if (!workloadContainer) return;

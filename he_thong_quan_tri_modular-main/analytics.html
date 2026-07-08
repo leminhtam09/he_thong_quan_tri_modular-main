@@ -60,11 +60,50 @@
     <script type="module">
         import { loadDatabase } from './js/database.js';
 
+        function getCurrentUser() {
+            const cached = sessionStorage.getItem("ai_pm_currentUser");
+            if (cached) {
+                try { return JSON.parse(cached); } catch (_) {}
+            }
+            return null;
+        }
+
+        function getUnlockKey(projectId) {
+            return `stealth_unlock:${projectId}`;
+        }
+
+        function isProjectUnlocked(project) {
+            if (!project || !project.isSecret) return true;
+            return sessionStorage.getItem(getUnlockKey(project.id)) === "1";
+        }
+
+        function canCurrentUserSeeProject(project) {
+            if (!project) return false;
+            if (!project.isSecret) return true;
+
+            const user = getCurrentUser();
+            const uid = user?.uid ? String(user.uid).toLowerCase().trim() : null;
+            const email = user?.email ? String(user.email).toLowerCase().trim() : null;
+
+            const allowed = Array.isArray(project.allowedManagers) ? project.allowedManagers : [];
+            const allowedNormalized = allowed.map(x => String(x).toLowerCase().trim());
+
+            const uidOk = uid ? allowedNormalized.includes(uid) : false;
+            const emailOk = email ? allowedNormalized.includes(email) : false;
+
+            return uidOk || emailOk || isProjectUnlocked(project);
+        }
+
         function renderAnalytics() {
             const dbState = loadDatabase();
 
-            const totalTasks = dbState.tasks.length;
-            const doneTasks = dbState.tasks.filter(t => t.status === "Done").length;
+
+            const visibleProjectIds = new Set((dbState.projects || []).filter(p => canCurrentUserSeeProject(p)).map(p => p.id));
+            const visibleTasks = (dbState.tasks || []).filter(t => visibleProjectIds.has(t.projectId));
+
+            const totalTasks = visibleTasks.length;
+            const doneTasks = visibleTasks.filter(t => t.status === "Done").length;
+
             const completionPercent = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
             document.getElementById("analytics-chart-percent").innerText = `${completionPercent}%`;
@@ -73,7 +112,8 @@
             const barsContainer = document.getElementById("analytics-bars-container");
             barsContainer.innerHTML = "";
             dbState.members.forEach(m => {
-                const activeCount = dbState.tasks.filter(t => t.assignedTo === m.id && t.status !== "Done").length;
+                const activeCount = visibleTasks.filter(t => t.assignedTo === m.id && t.status !== "Done").length;
+
                 const ratio = Math.min(100, Math.round((activeCount / m.maxWorkload) * 100));
                 
                 let barColor = "bg-indigo-500";
