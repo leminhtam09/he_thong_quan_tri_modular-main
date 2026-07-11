@@ -1,0 +1,13 @@
+{
+  "name": "ai-pm-firestore-tailwind",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tailwind:watch": "tailwindcss -i ./css/tailwind.input.css -o ./css/tailwind.css --watch",
+    "tailwind:build": "tailwindcss -i ./css/tailwind.input.css -o ./css/tailwind.css --minify"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.0",
+    "tailwindcss": "^4.1.0"
+  }
+}

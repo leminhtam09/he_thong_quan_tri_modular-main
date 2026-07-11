@@ -57,7 +57,8 @@
     </div>
 
     <script src="js/components.js"></script>
-    <script type="module">
+    <script type="module" src="js/authGuard.js"></script>
+    <script type="text/plain" data-disabled-legacy="analytics">
         import { loadDatabase } from './js/database.js';
 
         function getCurrentUser() {
@@ -138,5 +139,6 @@
 
         document.addEventListener("DOMContentLoaded", renderAnalytics);
     </script>
+    <script type="module" src="js/pages/analyticsPage.js"></script>
 </body>
 </html>

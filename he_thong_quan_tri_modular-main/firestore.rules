@@ -1,0 +1,163 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function projectPath(projectId) {
+      return /databases/$(database)/documents/projects/$(projectId);
+    }
+
+    function projectDoc(projectId) {
+      return get(projectPath(projectId));
+    }
+
+    function projectDocAfter(projectId) {
+      return getAfter(projectPath(projectId));
+    }
+
+    function isProjectMember(projectId) {
+      return signedIn()
+        && exists(projectPath(projectId))
+        && request.auth.uid in projectDoc(projectId).data.memberIds
+        && exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid));
+    }
+
+    function isProjectOwner(projectId) {
+      return signedIn()
+        && exists(projectPath(projectId))
+        && projectDoc(projectId).data.ownerId == request.auth.uid;
+    }
+
+    function isSelf(userId) {
+      return signedIn() && userId == request.auth.uid;
+    }
+
+    function projectCreateIsValid() {
+      return signedIn()
+        // Client must write ownerId from the current Firebase Auth uid.
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdBy is string
+        && request.resource.data.memberIds is list
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.members is list
+        && request.resource.data.memberEmails is list;
+    }
+
+    function projectUpdateIsValid() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+
+      return signedIn()
+        && request.auth.uid in resource.data.memberIds
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.ownerId == resource.data.ownerId
+        && (
+          !resource.data.keys().hasAny(['createdBy'])
+          || request.resource.data.createdBy == resource.data.createdBy
+        )
+        && request.resource.data.createdAt == resource.data.createdAt
+        && resource.data.ownerId in request.resource.data.memberIds
+        && (
+          !changed.hasAny(['memberIds', 'memberEmails', 'members', 'memberCount'])
+          || resource.data.ownerId == request.auth.uid
+        );
+    }
+
+    function memberCreateIsValid(projectId, memberId) {
+      return signedIn()
+        && request.resource.data.projectId == projectId
+        && request.resource.data.userId == memberId
+        && memberId in projectDocAfter(projectId).data.memberIds
+        && (
+          projectDocAfter(projectId).data.ownerId == request.auth.uid
+          || isProjectOwner(projectId)
+        );
+    }
+
+    function memberUpdateIsValid(projectId, memberId) {
+      return isProjectOwner(projectId)
+        && request.resource.data.projectId == resource.data.projectId
+        && request.resource.data.userId == resource.data.userId
+        && memberId in projectDocAfter(projectId).data.memberIds;
+    }
+
+    function memberDeleteIsValid(projectId, memberId) {
+      return isProjectOwner(projectId)
+        && memberId != projectDoc(projectId).data.ownerId
+        && !(memberId in projectDocAfter(projectId).data.memberIds);
+    }
+
+    match /users/{userId} {
+      allow create: if isSelf(userId)
+        && request.resource.data.uid == request.auth.uid;
+
+      // Signed-in users may search minimal public profiles by email.
+      // For stricter privacy, move search to a callable Cloud Function.
+      allow get, list: if signedIn();
+
+      allow update: if isSelf(userId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.emailLower == resource.data.emailLower
+        && request.resource.data.profile.email == resource.data.email;
+
+      allow delete: if false;
+    }
+
+    match /projects/{projectId} {
+      allow create: if projectCreateIsValid();
+      allow get, list: if signedIn() && request.auth.uid in resource.data.memberIds;
+      allow update: if projectUpdateIsValid();
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      match /members/{memberId} {
+        allow read: if isProjectMember(projectId);
+        allow create: if memberCreateIsValid(projectId, memberId);
+        allow update: if memberUpdateIsValid(projectId, memberId);
+        allow delete: if memberDeleteIsValid(projectId, memberId);
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isProjectMember(projectId);
+
+        allow create: if isProjectMember(projectId)
+          && request.resource.data.projectId == projectId
+          && request.resource.data.createdBy == request.auth.uid;
+
+        allow update: if isProjectMember(projectId)
+          && request.resource.data.projectId == resource.data.projectId
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt;
+
+        allow delete: if isProjectMember(projectId);
+      }
+
+      match /settings/{settingId} {
+        allow read: if isProjectMember(projectId);
+        allow create: if signedIn() && projectDocAfter(projectId).data.ownerId == request.auth.uid;
+        allow update, delete: if isProjectOwner(projectId);
+      }
+
+      match /boards/{boardId} {
+        allow read: if isProjectMember(projectId);
+        allow create: if signedIn() && projectDocAfter(projectId).data.ownerId == request.auth.uid;
+        allow update, delete: if isProjectOwner(projectId);
+      }
+    }
+
+    // Block legacy top-level collections from the browser.
+    match /projectMembers/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /tasks/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

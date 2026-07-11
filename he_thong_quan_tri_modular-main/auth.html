@@ -25,6 +25,11 @@
 <body class="h-full flex flex-col overflow-hidden">
     <div id="root" class="h-full w-full"></div>
 
+    <script type="module">
+        import { redirectAuthenticated } from './js/authGuard.js';
+        redirectAuthenticated();
+    </script>
+
     <!-- CODE REACT ĐƯỢC VIẾT TRỰC TIẾP TRONG THẺ SCRIPT NÀY -->
     <!-- Dùng Babel để parse JSX nếu đã tải thành công -->
     <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -56,18 +61,32 @@
                         signInWithEmailAndPassword,
                         createUserWithEmailAndPassword,
                         updateProfile
-                    }] = await Promise.all([
+                    }, { UserService }] = await Promise.all([
                         import('./js/firebase.js'),
-                        import('https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js')
+                        import('https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js'),
+                        import('./js/services/UserService.js')
                     ]);
 
+                    const users = UserService();
+
                     if (isLogin) {
-                        await signInWithEmailAndPassword(auth, email, password);
+                        const userCredential = await signInWithEmailAndPassword(auth, email, password);
+                        await users.createUser({
+                            uid: userCredential.user.uid,
+                            email: userCredential.user.email,
+                            displayName: userCredential.user.displayName || ''
+                        });
                         alert("Đăng nhập thành công!");
                         window.location.href = "index.html"; // Chuyển về trang chủ
                     } else {
                         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
                         await updateProfile(userCredential.user, { displayName: displayName });
+                        await users.createUser({
+                            uid: userCredential.user.uid,
+                            email: userCredential.user.email,
+                            displayName: displayName,
+                            name: displayName
+                        });
                         alert("Đăng ký thành công!");
                         window.location.href = "index.html"; // Chuyển về trang chủ
                     }
@@ -149,9 +168,4 @@
         root.render(<AuthApp />);
     </script>
 </body>
-</html>"""
-
-with open("auth.html", "w", encoding="utf-8") as f:
-    f.write(html_content)
-
-print("[file-tag: auth.html]")
+</html>

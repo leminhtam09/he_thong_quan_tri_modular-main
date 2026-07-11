@@ -19,15 +19,25 @@ function renderHeader() {
                 <p class="text-xs text-slate-400">Hệ Thống Phân Công Tự Động Real-time</p>
             </div>
         </div>
-        <div class="flex items-center gap-3 bg-slate-950 px-4 py-2 rounded-full border border-slate-800">
+        <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3 bg-slate-950 px-4 py-2 rounded-full border border-slate-800">
             <span class="relative flex h-2 w-2">
-                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                <span class="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+	                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+	                <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             </span>
             <span class="text-xs text-slate-300 font-medium">Chế độ: <strong class="text-amber-400">LocalStorage Độc Lập</strong></span>
+            </div>
+            <button id="shared-logout" type="button" class="bg-slate-950 border border-slate-800 hover:border-rose-500/50 hover:text-rose-300 text-slate-300 font-bold py-2 px-3 rounded-lg text-xs transition-all">
+                Dang xuat
+            </button>
         </div>
-    `;
-}
+	    `;
+	    const modeBadge = headerEl.querySelector('strong');
+	    if (modeBadge) {
+	        modeBadge.textContent = 'Firestore Secure';
+	        modeBadge.className = 'text-emerald-400';
+	    }
+	}
 
 function renderSidebar() {
     const sidebarEl = document.getElementById("shared-sidebar");
@@ -77,8 +87,12 @@ function renderSidebar() {
                 Các trang dùng chung LocalStorage giúp đồng bộ hóa dữ liệu tức thì.
             </p>
         </div>
-    `;
-}
+	    `;
+	    const sidebarNote = sidebarEl.querySelector('.bg-slate-950 p');
+	    if (sidebarNote) {
+	        sidebarNote.textContent = 'Firestore la nguon du lieu chinh; localStorage chi dung lam cache/draft.';
+	    }
+	}
 
 window.toggleModal = function(modalId, isShow) {
     const modal = document.getElementById(modalId);

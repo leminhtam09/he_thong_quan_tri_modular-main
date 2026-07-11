@@ -89,7 +89,9 @@
     </div>
 
     <script src="js/components.js"></script>
-    <script type="module">
+    <script type="module" src="js/authGuard.js"></script>
+    <script type="module" src="js/pages/tasksPage.js"></script>
+    <script type="text/plain" data-disabled-legacy="tasks">
         import { loadDatabase, saveDatabase } from './js/database.js';
         import { runAIEngineForTask } from './js/ai-engine.js';
 

@@ -70,11 +70,11 @@
                 <div id="secret-project-fields" class="hidden space-y-4">
                     <div>
                         <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Mật khẩu dự án</label>
-                        <input type="password" id="project-secret-password" required placeholder="Nhập mật khẩu dự án" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                        <input type="password" id="project-secret-password" placeholder="Nhập mật khẩu dự án" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
                     </div>
                     <div>
                         <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Người quản lý (Managers)</label>
-                        <select id="project-secret-managers" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"></select>
+                        <select id="project-secret-managers" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"></select>
                         <p class="text-[11px] text-slate-400 mt-1">Mặc định luôn có người tạo dự án.</p>
                     </div>
                 </div>
@@ -89,7 +89,7 @@
 
     <!-- MODAL MANAGE PROJECT MEMBERS -->
     <div id="modal-project-members" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 hidden">
-        <div class="bg-slate-900 border border-slate-800 w-full max-w-md p-6 rounded-2xl space-y-6">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-2xl p-6 rounded-2xl space-y-6">
             <div class="flex items-center justify-between">
                 <h3 class="text-lg font-bold">Quản lý thành viên dự án</h3>
                 <button onclick="toggleModal('modal-project-members', false)" class="text-slate-400 hover:text-white" type="button"><i class="fa-solid fa-xmark text-lg"></i></button>
@@ -106,10 +106,18 @@
     </div>
 
     <script src="js/components.js"></script>
-    <script type="module">
-        import { loadDatabase, saveDatabase } from './js/database.js';
+    <script type="module" src="js/pages/projectsPage.js"></script>
+    <script type="text/plain" data-disabled-legacy="projects">
         import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
         import { auth } from './js/firebase.js';
+
+        import { ProjectService } from './js/services/ProjectService.js';
+        import { MemberService } from './js/services/MemberService.js';
+        import { getActiveProject, setActiveProject, clearActiveProject } from './js/projectSession.js';
+
+        // Ensure shared project session helpers are available even when module path resolution differs
+        try { window.getActiveProject = getActiveProject; window.setActiveProject = setActiveProject; window.clearActiveProject = clearActiveProject; } catch (_) {}
+
 
         onAuthStateChanged(auth, (user) => {
             try {
@@ -353,13 +361,39 @@
             renderProjects();
         });
 
-        function renderProjects() {
-            const state = loadDatabase();
+        async function renderProjects() {
+            const fs = ProjectService();
             const body = document.getElementById("projects-table-body");
             body.innerHTML = "";
 
-            // Lọc dữ liệu trước khi render (Stealth)
-            const visibleProjects = (state.projects || []).filter(p => canCurrentUserSeeProject(p));
+            let stateProjects = [];
+            try {
+                stateProjects = await fs.getProjects();
+            } catch (err) {
+                console.error("renderProjects firestore error:", err);
+                body.innerHTML = `<tr><td colspan="5" class="p-6 text-slate-400 text-center">Không tải được dự án từ Firestore.</td></tr>`;
+                return;
+            }
+
+            // Sync/alias fields for UI compatibility
+            stateProjects = (stateProjects || []).map(p => ({
+                ...p,
+                name: p.name ?? p.title ?? '',
+                code: p.code ?? '',
+                isSecret: typeof p.isSecret === 'boolean' ? p.isSecret : false,
+                allowedManagers: Array.isArray(p.allowedManagers) ? p.allowedManagers : (Array.isArray(p.projectMembers) ? p.projectMembers : [])
+            }));
+
+            const state = loadDatabase();
+
+            // Lọc dữ liệu trước khi render (stealth)
+            let visibleProjects = [];
+            try {
+                visibleProjects = (stateProjects || []).filter(p => canCurrentUserSeeProject(p));
+            } catch (err) {
+                console.error("renderProjects filter error:", err);
+                visibleProjects = stateProjects;
+            }
 
             visibleProjects.forEach(p => {
                 const projTasks = (state.tasks || []).filter(t => t.projectId === p.id);
@@ -394,10 +428,8 @@
                 body.appendChild(tr);
             });
 
-            // (re)attach handlers after re-render (chắc chắn DOM đã tồn tại)
             attachManageMembersHandlers();
 
-            // Re-attach listeners
             document.querySelectorAll(".btn-delete").forEach(btn => {
                 btn.addEventListener("click", (e) => {
                     const id = e.currentTarget.getAttribute("data-id");
@@ -437,50 +469,71 @@
             try { return JSON.parse(cached); } catch (_) { return null; }
         }
 
-        document.getElementById("form-project").addEventListener("submit", (e) => {
+        document.getElementById("form-project").addEventListener("submit", async (e) => {
             e.preventDefault();
-            const code = document.getElementById("project-code").value.trim().toUpperCase();
-            const name = document.getElementById("project-name").value.trim();
 
-            const isSecret = !!document.getElementById("project-secret-checkbox")?.checked;
-            const passwordPlain = document.getElementById("project-secret-password")?.value || "";
-            const managersSelect = document.getElementById("project-secret-managers");
-            const managersRaw = managersSelect ? managersSelect.value : "";
+            try {
+                const code = document.getElementById("project-code").value.trim().toUpperCase();
+                const name = document.getElementById("project-name").value.trim();
 
-            let currentDb = loadDatabase();
+                const isSecret = !!document.getElementById("project-secret-checkbox")?.checked;
+                const passwordPlain = document.getElementById("project-secret-password")?.value || "";
 
-            const creatorUser = getFirebaseCurrentUserSync();
-            const creatorManager = creatorUser ? (creatorUser.uid || creatorUser.email) : null;
+                const managersSelect = document.getElementById("project-secret-managers");
+                const managersRaw = managersSelect ? managersSelect.value : "";
 
-            let allowedManagers = [];
-            if (isSecret) {
-                // managersSelect lưu user identity (uid hoặc email) của option
-                allowedManagers = [managersRaw].filter(Boolean);
-                // Bảo đảm luôn có người tạo
-                if (creatorManager && !allowedManagers.includes(creatorManager)) allowedManagers.push(creatorManager);
+                const creatorUser = getFirebaseCurrentUserSync();
+                const creatorManager = creatorUser ? (creatorUser.uid || creatorUser.email) : null;
+
+                let allowedManagers = [];
+                if (isSecret) {
+                    allowedManagers = [managersRaw].filter(Boolean);
+                    if (creatorManager && !allowedManagers.includes(creatorManager)) allowedManagers.push(creatorManager);
+                }
+
+                const projectId = "p_" + Date.now();
+
+                // NOTE: Step 1 (safe): only persist projects to Firestore.
+                // UI still uses localStorage for members/tasks/progress until later steps.
+                const fs = ProjectService();
+
+                const payload = {
+                    projectId,
+                    projectName: name,
+                    code,
+                    status: "active",
+                    createdBy: creatorManager || "unknown",
+                    createdAt: new Date().toISOString(),
+
+                    // For now keep the existing stealth fields (to avoid breaking current UI).
+                    isSecret: isSecret,
+                    password: isSecret ? simpleHashBasic(passwordPlain) : null,
+                    allowedManagers: isSecret ? allowedManagers : [],
+                    projectMembers: []
+                };
+
+                await fs.createProject({
+                    // Pass-through full UI payload so FirestoreService can write schema-sync fields.
+                    ...payload,
+                    title: name,
+                    description: "",
+                    ownerId: creatorManager || "unknown",
+                    createdBy: creatorManager || "unknown"
+                });
+
+                // Set active project for tasks.html
+                setActiveProject({ projectId, projectName: name });
+
+                document.getElementById("form-project").reset();
+                document.getElementById("secret-project-fields").classList.add("hidden");
+                toggleModal('modal-project', false);
+
+                // Redirect to tasks page
+                window.location.href = "tasks.html";
+            } catch (err) {
+                console.error("Create project error:", err);
+                alert("Không thể tạo dự án. Vui lòng kiểm tra console.");
             }
-
-            const projectPayload = {
-                id: "p_" + Date.now(),
-                code,
-                name,
-                status: "Planning"
-            };
-
-            if (isSecret) {
-                projectPayload.isSecret = true;
-                projectPayload.password = simpleHashBasic(passwordPlain);
-                projectPayload.allowedManagers = allowedManagers;
-            } else {
-                projectPayload.isSecret = false;
-            }
-
-            currentDb.projects.push(projectPayload);
-            saveDatabase(currentDb);
-            document.getElementById("form-project").reset();
-            document.getElementById("secret-project-fields").classList.add("hidden");
-            toggleModal('modal-project', false);
-            renderProjects();
         });
 
         function syncSecretFieldsUI() {
@@ -494,11 +547,63 @@
             syncSecretFieldsUI();
         });
 
+        async function migrateLocalToFirestoreOnce() {
+            try {
+                const MIGRATE_KEY = "ai_pm_migrated_task_ai_db_to_firestore_projects_v1";
+                if (sessionStorage.getItem(MIGRATE_KEY) === "1") return;
+
+                const fs = ProjectService();
+                const state = loadDatabase();
+
+                // Detect if Firestore already has new schema
+                let existing = [];
+                try {
+                    existing = await fs.getProjects();
+                } catch (e) {
+                    console.error("migrateLocalToFirestoreOnce detect projects error:", e);
+                }
+
+                const hasNewSchema = (existing || []).some(p => p && (p.code || p.name || typeof p.isSecret === 'boolean'));
+                if (hasNewSchema) {
+                    sessionStorage.setItem(MIGRATE_KEY, "1");
+                    return;
+                }
+
+                const localProjects = Array.isArray(state.projects) ? state.projects : [];
+                for (const lp of localProjects) {
+                    const projId = lp.id || ("p_" + String(lp.code || "").toString());
+                    if (!projId) continue;
+
+                    await fs.createProject({
+                        id: projId,
+                        projectId: projId,
+                        code: lp.code,
+                        name: lp.name,
+                        projectName: lp.name,
+                        status: lp.status ?? 'Planning',
+                        createdAt: new Date().toISOString(),
+                        ownerId: 'unknown',
+                        title: lp.name,
+                        description: '',
+                        isSecret: !!lp.isSecret,
+                        password: lp.password ?? null,
+                        allowedManagers: Array.isArray(lp.allowedManagers) ? lp.allowedManagers : [],
+                        projectMembers: Array.isArray(lp.projectMembers) ? lp.projectMembers : []
+                    });
+                }
+
+                sessionStorage.setItem(MIGRATE_KEY, "1");
+            } catch (err) {
+                console.error("migrateLocalToFirestoreOnce error:", err);
+            }
+        }
+
         document.addEventListener("DOMContentLoaded", () => {
             syncSecretFieldsUI();
             renderManagersSelect();
-            ensureStealthUnlockModal().then(() => {
-                renderProjects();
+            ensureStealthUnlockModal().then(async () => {
+                await migrateLocalToFirestoreOnce();
+                await renderProjects();
             });
         });
     </script>
