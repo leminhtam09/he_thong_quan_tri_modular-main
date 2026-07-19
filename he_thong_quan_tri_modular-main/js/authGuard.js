@@ -1,107 +1,91 @@
 import { onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
 import { auth } from './firebase.js';
 import { UserService } from './services/UserService.js';
+import { hasCompletedProfileOnboarding } from './skillCatalog.js';
 
-const CURRENT_USER_KEY = 'ai_pm_currentUser';
-let authPromise = null;
+const users = UserService();
+let contextPromise = null;
 
-function cacheUser(user) {
-  if (!user) {
-    sessionStorage.removeItem(CURRENT_USER_KEY);
-    return;
-  }
-
-  sessionStorage.setItem(
-    CURRENT_USER_KEY,
-    JSON.stringify({
-      uid: user.uid,
-      email: user.email || '',
-      displayName: user.displayName || ''
-    })
-  );
+function currentPage() {
+  return window.location.pathname.split('/').pop() || 'index.html';
 }
 
-async function upsertUserProfile(user) {
-  if (!user) return;
-  const users = UserService();
-  await users.createUser({
-    uid: user.uid,
-    email: user.email || '',
-    displayName: user.displayName || '',
-    name: user.displayName || '',
-    avatar: user.photoURL || ''
+function authenticatedContext() {
+  if (contextPromise) return contextPromise;
+  contextPromise = new Promise((resolve, reject) => {
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      async (user) => {
+        unsubscribe();
+        if (!user) {
+          resolve({ user: null, profile: null });
+          return;
+        }
+        try {
+          await users.createUser(user);
+          const profile = await users.getCurrentUserProfile(user.uid);
+          resolve({ user, profile });
+        } catch (error) {
+          reject(error);
+        }
+      },
+      reject
+    );
   });
+  return contextPromise;
 }
 
-export function getCachedCurrentUser() {
-  try {
-    return JSON.parse(sessionStorage.getItem(CURRENT_USER_KEY) || 'null');
-  } catch {
+export async function getAuthenticatedContext() {
+  return authenticatedContext();
+}
+
+export async function requireAuth({
+  redirectTo = 'auth.html',
+  onboardingPage = 'onboarding.html',
+  allowIncompleteOnboarding = false
+} = {}) {
+  const { user, profile } = await authenticatedContext();
+  if (!user) {
+    if (currentPage() !== redirectTo) window.location.replace(redirectTo);
     return null;
   }
+  if (!allowIncompleteOnboarding && !hasCompletedProfileOnboarding(profile)) {
+    if (currentPage() !== onboardingPage) window.location.replace(onboardingPage);
+    return null;
+  }
+  return user;
 }
 
-export function requireAuth({ redirectTo = 'auth.html' } = {}) {
-  if (authPromise) return authPromise;
-
-  authPromise = new Promise((resolve) => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      unsubscribe();
-
-      if (!user) {
-        cacheUser(null);
-        const currentPage = window.location.pathname.split('/').pop() || 'index.html';
-        if (currentPage !== redirectTo) {
-          window.location.replace(redirectTo);
-        }
-        resolve(null);
-        return;
-      }
-
-      cacheUser(user);
-      try {
-        await upsertUserProfile(user);
-      } catch (error) {
-        console.error('Unable to sync user profile:', error);
-      }
-      resolve(user);
-    });
-  });
-
-  return authPromise;
-}
-
-export function redirectAuthenticated({ redirectTo = 'index.html' } = {}) {
-  return new Promise((resolve) => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      unsubscribe();
-      cacheUser(user);
-      if (user) window.location.replace(redirectTo);
-      resolve(user);
-    });
-  });
+export async function redirectAuthenticated({
+  completedRedirectTo = 'index.html',
+  onboardingRedirectTo = 'onboarding.html'
+} = {}) {
+  const { user, profile } = await authenticatedContext();
+  if (!user) return null;
+  window.location.replace(
+    hasCompletedProfileOnboarding(profile) ? completedRedirectTo : onboardingRedirectTo
+  );
+  return user;
 }
 
 export async function logout({ redirectTo = 'auth.html' } = {}) {
   await signOut(auth);
-  cacheUser(null);
+  contextPromise = Promise.resolve({ user: null, profile: null });
   window.location.replace(redirectTo);
 }
 
 function bindSharedLogout() {
-  const button = document.getElementById('shared-logout');
-  if (!button || button.dataset.bound === '1') return;
-  button.dataset.bound = '1';
+  const button = document.getElementById('shared-logout') || document.getElementById('btn-logout');
+  if (!button || button.dataset.authBound === 'true') return;
+  button.dataset.authBound = 'true';
   button.addEventListener('click', () => {
     logout().catch((error) => {
       console.error('Logout failed:', error);
-      alert('Dang xuat that bai. Vui long thu lai.');
+      alert('Đăng xuất thất bại. Vui lòng thử lại.');
     });
   });
 }
 
-const page = window.location.pathname.split('/').pop() || 'index.html';
-if (page !== 'auth.html') {
-  requireAuth().then(bindSharedLogout);
+if (!['auth.html'].includes(currentPage())) {
   document.addEventListener('DOMContentLoaded', bindSharedLogout);
 }

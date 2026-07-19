@@ -1,17 +1,55 @@
 import FirestoreService from './FirestoreService.js';
+import { AIService } from './AIService.js';
 
-const fs = new FirestoreService();
+const firestore = new FirestoreService();
+const ai = AIService();
+
+async function createTaskWithAI(taskData) {
+  const task = await firestore.createTask(taskData);
+
+  try {
+    const requiredSkills = ai.analyzeTask(taskData);
+    const [members, projectTasks] = await Promise.all([
+      firestore.getMembersByProject(task.projectId),
+      firestore.getTasks({ projectId: task.projectId })
+    ]);
+    const enrichedTask = { ...task, requiredSkills };
+    const suggestions = ai.recommendTop3({
+      task: enrichedTask,
+      members,
+      users: members.map((member) => member.profile).filter(Boolean),
+      tasks: projectTasks
+    });
+    const noEligibleCandidateReason = ai.explainNoEligibleCandidate(requiredSkills, members);
+    return await firestore.updateTaskAIAnalysis(task.id, {
+      requiredSkills,
+      aiSuggestions: suggestions,
+      noEligibleCandidateReason
+    });
+  } catch (error) {
+    console.error('AI analysis failed; task remains pending approval:', error);
+    try {
+      await firestore.markTaskAIAnalysisFailed(
+        task.id,
+        `AI không thể phân tích: ${error?.message || 'Lỗi không xác định'}. Task vẫn được giữ để Leader xử lý.`
+      );
+    } catch (statusError) {
+      console.error('Unable to record AI failure status; initial task is still preserved:', statusError);
+    }
+    return (await firestore.getTask(task.id)) || task;
+  }
+}
 
 export function TaskService() {
   return {
-    createTask: async (payload) => fs.createTask(payload),
-    getTasks: async (opts) => fs.getTasks(opts),
-    autoAssignTasks: async (projectId) => fs.autoAssignTasks(projectId),
-    updateTask: async (...args) => fs.updateTask(...args),
-    deleteTask: async (...args) => fs.deleteTask(...args),
-
-    // realtime
-    subscribeTasks: (cb, opts, onError) => fs.subscribeTasks(cb, opts, onError)
+    createTask: createTaskWithAI,
+    getTask: (taskId) => firestore.getTask(taskId),
+    getTasks: (options) => firestore.getTasks(options),
+    subscribeTasks: (callback, options, onError) => firestore.subscribeTasks(callback, options, onError),
+    updateTask: (...args) => firestore.updateTask(...args),
+    deleteTask: (...args) => firestore.deleteTask(...args),
+    approveTask: (taskId, userId) => firestore.approveTask(taskId, userId),
+    overrideTask: (taskId, userId, reason) => firestore.overrideTask(taskId, userId, reason),
+    getAssignmentDecisions: (taskId) => firestore.getAssignmentDecisions(taskId)
   };
 }
-

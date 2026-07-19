@@ -1,144 +1,25 @@
 <!DOCTYPE html>
 <html lang="vi" class="h-full bg-slate-950 text-slate-100">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Phân Tích Dự Án - AI PM</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
-    
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phân tích dự án - AI PM</title>
+  <link rel="stylesheet" href="css/tailwind.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
 </head>
-
 <body class="h-full flex flex-col overflow-hidden">
-    <header id="shared-header"></header>
-    <div class="flex flex-1 overflow-hidden">
-        <aside id="shared-sidebar"></aside>
-        <main class="flex-1 overflow-y-auto bg-slate-950 p-8 space-y-8">
-            <div>
-                <h2 class="text-2xl font-extrabold tracking-tight">Phân Tích & Hiệu Suất Hệ Thống</h2>
-                <p class="text-slate-400 text-sm">Thống kê trực quan hóa biểu đồ hoạt động của nhóm và các dự án.</p>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <!-- CHART 1: Doughnut Chart -->
-                <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl flex flex-col items-center">
-                    <h3 class="font-bold text-slate-200 text-left w-full mb-6">Tỉ Lệ Hoàn Thành Công Việc Tổng Thể</h3>
-                    <div class="relative w-64 h-64 flex items-center justify-center">
-                        <div id="analytics-conic-chart" class="w-full h-full rounded-full transition-all duration-700" style="background: conic-gradient(#4f46e5 0% 0%, #334155 0% 100%);"></div>
-                        <div class="absolute inset-8 bg-slate-900 rounded-full flex flex-col items-center justify-center">
-                            <span class="text-xs text-slate-400 font-bold uppercase tracking-wider">Hoàn Thành</span>
-                            <span id="analytics-chart-percent" class="text-3xl font-black text-white">0%</span>
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-6 mt-6">
-                        <div class="flex items-center gap-2">
-                            <div class="w-3.5 h-3.5 rounded bg-indigo-600"></div><span class="text-xs text-slate-300">Đã Xong</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <div class="w-3.5 h-3.5 rounded bg-slate-700"></div><span class="text-xs text-slate-300">Chưa Hoàn Thành</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- CHART 2: Capacity Bars -->
-                <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl flex flex-col justify-between">
-                    <div>
-                        <h3 class="font-bold text-slate-200 mb-6">Tải Nhiệm Vụ Đang Chịu Trách Nhiệm</h3>
-                        <div id="analytics-bars-container" class="space-y-4"></div>
-                    </div>
-                    <p class="text-xs text-slate-400 leading-relaxed italic border-t border-slate-800 pt-4 mt-4">
-                        Mẹo AI: Đội ngũ duy trì hiệu năng cao nhất khi mức tải của mỗi nhân sự đạt từ 60% đến 80%.
-                    </p>
-                </div>
-            </div>
-        </main>
-    </div>
-
-    <script src="js/components.js"></script>
-    <script type="module" src="js/authGuard.js"></script>
-    <script type="text/plain" data-disabled-legacy="analytics">
-        import { loadDatabase } from './js/database.js';
-
-        function getCurrentUser() {
-            const cached = sessionStorage.getItem("ai_pm_currentUser");
-            if (cached) {
-                try { return JSON.parse(cached); } catch (_) {}
-            }
-            return null;
-        }
-
-        function getUnlockKey(projectId) {
-            return `stealth_unlock:${projectId}`;
-        }
-
-        function isProjectUnlocked(project) {
-            if (!project || !project.isSecret) return true;
-            return sessionStorage.getItem(getUnlockKey(project.id)) === "1";
-        }
-
-        function canCurrentUserSeeProject(project) {
-            if (!project) return false;
-            if (!project.isSecret) return true;
-
-            const user = getCurrentUser();
-            const uid = user?.uid ? String(user.uid).toLowerCase().trim() : null;
-            const email = user?.email ? String(user.email).toLowerCase().trim() : null;
-
-            const allowed = Array.isArray(project.allowedManagers) ? project.allowedManagers : [];
-            const allowedNormalized = allowed.map(x => String(x).toLowerCase().trim());
-
-            const uidOk = uid ? allowedNormalized.includes(uid) : false;
-            const emailOk = email ? allowedNormalized.includes(email) : false;
-
-            return uidOk || emailOk || isProjectUnlocked(project);
-        }
-
-        function renderAnalytics() {
-            const dbState = loadDatabase();
-
-
-            const visibleProjectIds = new Set((dbState.projects || []).filter(p => canCurrentUserSeeProject(p)).map(p => p.id));
-            const visibleTasks = (dbState.tasks || []).filter(t => visibleProjectIds.has(t.projectId));
-
-            const totalTasks = visibleTasks.length;
-            const doneTasks = visibleTasks.filter(t => t.status === "Done").length;
-
-            const completionPercent = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
-
-            document.getElementById("analytics-chart-percent").innerText = `${completionPercent}%`;
-            document.getElementById("analytics-conic-chart").style.background = `conic-gradient(#4f46e5 0% ${completionPercent}%, #1e293b ${completionPercent}% 100%)`;
-
-            const barsContainer = document.getElementById("analytics-bars-container");
-            barsContainer.innerHTML = "";
-            dbState.members.forEach(m => {
-                const activeCount = visibleTasks.filter(t => t.assignedTo === m.id && t.status !== "Done").length;
-
-                const ratio = Math.min(100, Math.round((activeCount / m.maxWorkload) * 100));
-                
-                let barColor = "bg-indigo-500";
-                if (ratio >= 100) barColor = "bg-rose-500";
-                else if (ratio >= 75) barColor = "bg-amber-500";
-
-                barsContainer.innerHTML += `
-                    <div class="space-y-1.5">
-                        <div class="flex justify-between text-xs font-semibold">
-                            <span class="text-slate-300">${m.name}</span>
-                            <span class="text-slate-400">${activeCount} / ${m.maxWorkload} Tasks tối đa</span>
-                        </div>
-                        <div class="flex items-center gap-3">
-                            <div class="flex-1 bg-slate-800 h-3.5 rounded overflow-hidden">
-                                <div class="h-full ${barColor} transition-all duration-700" style="width: ${ratio}%"></div>
-                            </div>
-                            <span class="text-xs font-mono font-bold w-8 text-right text-slate-300">${ratio}%</span>
-                        </div>
-                    </div>`;
-            });
-        }
-
-        document.addEventListener("DOMContentLoaded", renderAnalytics);
-    </script>
-    <script type="module" src="js/pages/analyticsPage.js"></script>
+  <header id="shared-header"></header>
+  <div class="flex flex-1 overflow-hidden"><aside id="shared-sidebar"></aside>
+    <main class="flex-1 overflow-y-auto p-8 space-y-7">
+      <div class="flex justify-between gap-4"><div><h1 class="text-2xl font-extrabold">Phân tích dự án</h1><p class="text-sm text-slate-400">Theo dõi tỷ lệ hoàn thành và phân bổ tải hiện tại.</p></div><select id="analytics-project-select" class="bg-slate-900 border border-slate-800 rounded-xl px-4 py-2"></select></div>
+      <div class="grid md:grid-cols-2 gap-6">
+        <section class="bg-slate-900 border border-slate-800 p-6 rounded-2xl flex flex-col items-center"><h2 class="font-bold self-start mb-6">Tỷ lệ hoàn thành</h2><div class="relative w-64 h-64"><div id="analytics-conic-chart" class="w-full h-full rounded-full" style="background:conic-gradient(#4f46e5 0%,#334155 0)"></div><div class="absolute inset-8 bg-slate-900 rounded-full flex items-center justify-center"><span id="analytics-chart-percent" class="text-4xl font-black">0%</span></div></div><p id="analytics-task-summary" class="text-sm text-slate-400 mt-5"></p></section>
+        <section class="bg-slate-900 border border-slate-800 p-6 rounded-2xl"><h2 class="font-bold mb-6">Tải công việc đang hoạt động</h2><div id="analytics-bars-container" class="space-y-5"></div></section>
+      </div>
+    </main>
+  </div>
+  <script src="js/components.js"></script>
+  <script type="module" src="js/pages/analyticsPage.js"></script>
 </body>
 </html>

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="vi" class="h-full bg-slate-950 text-slate-100">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hồ sơ & kỹ năng - AI PM</title>
+  <link rel="stylesheet" href="css/tailwind.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="h-full flex flex-col overflow-hidden">
+  <header id="shared-header"></header>
+  <div class="flex flex-1 overflow-hidden"><aside id="shared-sidebar"></aside>
+    <main class="flex-1 overflow-y-auto p-8">
+      <form id="profile-form" class="max-w-4xl mx-auto bg-slate-900 border border-slate-800 rounded-3xl p-8 space-y-7">
+        <div><h1 class="text-2xl font-extrabold">Hồ sơ & kỹ năng</h1><p id="profile-email" class="text-sm text-slate-400 mt-1"></p></div>
+        <div class="grid md:grid-cols-2 gap-4">
+          <div><label class="block text-xs font-bold uppercase text-slate-400 mb-2" for="profile-display-name">Tên hiển thị</label><input id="profile-display-name" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3"></div>
+          <div><label class="block text-xs font-bold uppercase text-slate-400 mb-2" for="profile-avatar">URL ảnh đại diện</label><input id="profile-avatar" type="url" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3"></div>
+        </div>
+        <div><h2 class="text-lg font-bold mb-4">Skill Matrix</h2><div id="profile-skill-matrix"></div></div>
+        <p id="profile-message" class="text-sm text-slate-400"></p>
+        <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-6 py-3 rounded-xl">Lưu thay đổi</button>
+      </form>
+    </main>
+  </div>
+  <script src="js/components.js"></script>
+  <script type="module" src="js/pages/profilePage.js"></script>
+</body>
+</html>

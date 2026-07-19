@@ -1,355 +1,56 @@
 <!DOCTYPE html>
 <html lang="vi" class="h-full bg-slate-950 text-slate-100">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Quản Lý Công Việc - AI PM</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý công việc - AI PM</title>
+  <link rel="stylesheet" href="css/tailwind.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
 </head>
-
 <body class="h-full flex flex-col overflow-hidden">
-    <header id="shared-header"></header>
-    <div class="flex flex-1 overflow-hidden">
-        <aside id="shared-sidebar"></aside>
-        <main class="flex-1 overflow-y-auto bg-slate-950 p-8 space-y-8">
-            <div class="flex items-center justify-between">
-                <div>
-                    <h2 class="text-2xl font-extrabold tracking-tight">Quản Lý Công Việc</h2>
-                    <p class="text-slate-400 text-sm">Quản lý nhiệm vụ và kích hoạt phân công tự động bằng AI Engine.</p>
-                </div>
-                <button onclick="toggleModal('modal-task', true)" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-4 rounded-xl text-sm transition-all flex items-center gap-2">
-                    <i class="fa-solid fa-plus"></i> Tạo Công Việc Mới
-                </button>
-            </div>
+  <header id="shared-header"></header>
+  <div class="flex flex-1 overflow-hidden"><aside id="shared-sidebar"></aside>
+    <main class="flex-1 overflow-y-auto bg-slate-950 p-8 space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div><h1 class="text-2xl font-extrabold">Quản lý công việc</h1><p class="text-slate-400 text-sm">Task mới luôn chờ Leader duyệt đề xuất AI trước khi giao.</p></div>
+        <div class="flex gap-3"><select id="task-project-filter" class="bg-slate-900 border border-slate-800 rounded-xl px-4 py-2"></select><button id="open-task-modal" class="bg-indigo-600 hover:bg-indigo-500 font-bold px-4 py-2 rounded-xl"><i class="fa-solid fa-plus mr-2"></i>Tạo task</button></div>
+      </div>
+      <p id="tasks-message" class="text-sm text-slate-400"></p>
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-x-auto">
+        <table class="w-full text-left"><thead><tr class="border-b border-slate-800 text-xs uppercase text-slate-400"><th class="p-4 pl-6">Công việc</th><th class="p-4">Dự án</th><th class="p-4">Kỹ năng AI</th><th class="p-4">Người thực hiện</th><th class="p-4">Trạng thái</th><th class="p-4 pr-6 text-right">Chi tiết</th></tr></thead><tbody id="tasks-table-body"></tbody></table>
+      </section>
+    </main>
+  </div>
 
-            <!-- TABLE -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="border-b border-slate-800 text-xs font-bold text-slate-400 uppercase tracking-wider bg-slate-900/50">
-                            <th class="p-4 pl-6">Công Việc</th>
-                            <th class="p-4">Dự Án</th>
-                            <th class="p-4">Ưu Tiên</th>
-                            <th class="p-4">Kỹ Năng Cần</th>
-                            <th class="p-4">Người Đảm Nhận</th>
-                            <th class="p-4">Trạng Thái</th>
-                            <th class="p-4 pr-6 text-right">Phân Phối Chức Năng</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tasks-table-body" class="divide-y divide-slate-800"></tbody>
-                </table>
-            </div>
-        </main>
-    </div>
+  <div id="modal-task" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 hidden p-4">
+    <form id="form-task" class="bg-slate-900 border border-slate-800 w-full max-w-xl p-6 rounded-2xl space-y-4 max-h-[95vh] overflow-y-auto">
+      <div class="flex justify-between"><div><h2 class="text-lg font-bold">Khởi tạo task</h2><p class="text-xs text-slate-400">Không chọn người thực hiện ở bước này.</p></div><button type="button" data-close-modal="modal-task"><i class="fa-solid fa-xmark"></i></button></div>
+      <div><label class="block text-xs font-bold uppercase text-slate-400 mb-2" for="task-project-select">Dự án</label><select id="task-project-select" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3"></select></div>
+      <div><label class="block text-xs font-bold uppercase text-slate-400 mb-2" for="task-title">Tiêu đề</label><input id="task-title" required maxlength="200" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3"></div>
+      <div><label class="block text-xs font-bold uppercase text-slate-400 mb-2" for="task-description">Mô tả</label><textarea id="task-description" required rows="4" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3" placeholder="Mô tả rõ công nghệ, mục tiêu và độ phức tạp để AI suy ra kỹ năng."></textarea></div>
+      <div class="grid md:grid-cols-3 gap-3">
+        <div><label class="block text-xs font-bold uppercase text-slate-400 mb-2" for="task-priority">Ưu tiên</label><select id="task-priority" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-3"><option value="low">Thấp</option><option value="medium" selected>Trung bình</option><option value="high">Cao</option><option value="urgent">Khẩn cấp</option></select></div>
+        <div><label class="block text-xs font-bold uppercase text-slate-400 mb-2" for="task-deadline">Deadline</label><input id="task-deadline" type="date" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-3"></div>
+        <div><label class="block text-xs font-bold uppercase text-slate-400 mb-2" for="task-estimated-hours">Số giờ</label><input id="task-estimated-hours" type="number" min="0" max="1000" step="0.5" value="8" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-3"></div>
+      </div>
+      <p id="task-form-error" class="hidden text-sm text-rose-300"></p>
+      <div class="flex gap-3"><button type="button" data-close-modal="modal-task" class="flex-1 bg-slate-800 py-3 rounded-xl">Hủy</button><button type="submit" class="flex-1 bg-indigo-600 py-3 rounded-xl font-bold">Tạo & phân tích AI</button></div>
+    </form>
+  </div>
 
-    <!-- MODAL -->
-    <div id="modal-task" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 hidden">
-        <div class="bg-slate-900 border border-slate-800 w-full max-w-md p-6 rounded-2xl space-y-6">
-            <div class="flex items-center justify-between">
-                <h3 class="text-lg font-bold">Thêm Công Việc Mới</h3>
-                <button onclick="toggleModal('modal-task', false)" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
-            </div>
-            <form id="form-task" class="space-y-4">
-                <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Tên Công Việc</label>
-                    <input type="text" id="task-name" required placeholder="E.g., Cấu hình Database" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Thuộc Dự Án</label>
-                    <select id="task-project-select" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"></select>
-                </div>
-                <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Độ Ưu Tiên</label>
-                    <select id="task-priority" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
-                        <option value="Cao">Cao</option>
-                        <option value="Trung Bình" selected>Trung Bình</option>
-                        <option value="Thấp">Thấp</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Kỹ Năng Cần Thiết (1 từ khóa)</label>
-                    <input type="text" id="task-skill" required placeholder="E.g., JS, Backend, Design" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Người Đảm Nhận</label>
-                    <select id="task-assigned-to" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
-                        <option value="None" selected>Chưa được giao</option>
-                    </select>
-                </div>
-                <div class="flex gap-4 pt-4">
+  <div id="modal-task-review" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 hidden p-4">
+    <section class="bg-slate-900 border border-slate-800 w-full max-w-4xl p-6 rounded-2xl space-y-5 max-h-[95vh] overflow-y-auto">
+      <div class="flex justify-between gap-4"><div><h2 id="review-task-title" class="text-xl font-bold"></h2><p id="review-task-meta" class="text-sm text-slate-400"></p></div><button type="button" data-close-modal="modal-task-review"><i class="fa-solid fa-xmark"></i></button></div>
+      <div><h3 class="text-xs font-bold uppercase text-slate-500 mb-2">Mô tả</h3><p id="review-task-description" class="text-sm text-slate-300 whitespace-pre-wrap"></p></div>
+      <div><h3 class="text-xs font-bold uppercase text-slate-500 mb-2">Kỹ năng bắt buộc</h3><div id="review-required-skills" class="grid md:grid-cols-2 gap-3"></div></div>
+      <div><h3 class="text-lg font-bold mb-3"><i class="fa-solid fa-robot text-purple-400 mr-2"></i>AI đề xuất</h3><div id="review-ai-suggestions" class="grid md:grid-cols-3 gap-3"></div><p id="review-no-candidate" class="hidden text-sm text-amber-300 bg-amber-500/10 p-3 rounded-xl mt-3"></p></div>
+      <form id="override-form" class="hidden border-t border-slate-800 pt-5 space-y-3"><h3 class="font-bold">Leader Override</h3><div class="grid md:grid-cols-2 gap-3"><select id="override-member" required class="bg-slate-950 border border-slate-800 rounded-xl px-4 py-3"></select><input id="override-reason" required maxlength="1000" placeholder="Lý do không chọn đề xuất AI" class="bg-slate-950 border border-slate-800 rounded-xl px-4 py-3"></div><button class="bg-amber-600 hover:bg-amber-500 px-5 py-2.5 rounded-xl font-bold">Giao theo Override</button></form>
+      <p id="review-error" class="hidden text-sm text-rose-300"></p>
+    </section>
+  </div>
 
-                    <button type="button" onclick="toggleModal('modal-task', false)" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2.5 px-4 rounded-xl text-sm font-bold transition-all">Hủy</button>
-                    <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-500 py-2.5 px-4 rounded-xl text-sm font-bold text-white transition-all">Khởi Tạo Task</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <script src="js/components.js"></script>
-    <script type="module" src="js/authGuard.js"></script>
-    <script type="module" src="js/pages/tasksPage.js"></script>
-    <script type="text/plain" data-disabled-legacy="tasks">
-        import { loadDatabase, saveDatabase } from './js/database.js';
-        import { runAIEngineForTask } from './js/ai-engine.js';
-
-        function enforceProjectMembersForTasks(db) {
-            if (!db || !Array.isArray(db.tasks) || !Array.isArray(db.projects)) return;
-
-            let changed = false;
-            const projects = db.projects;
-
-            db.tasks.forEach(t => {
-                const proj = projects.find(p => p.id === t.projectId);
-                if (!proj) return;
-
-                const allowed = new Set(Array.isArray(proj.projectMembers) ? proj.projectMembers : []);
-                const assignee = t.assignedTo;
-
-                if (assignee && assignee !== "None" && !allowed.has(assignee)) {
-                    t.assignedTo = "None";
-                    if (t.status !== "Done") {
-                        // giữ status như hiện tại; chỉ đảm bảo gán lại cho đúng quyền
-                    }
-                    changed = true;
-                }
-            });
-
-            if (changed) saveDatabase(db);
-        }
-
-
-        function getCurrentUser() {
-            const cached = sessionStorage.getItem("ai_pm_currentUser");
-            if (cached) {
-                try { return JSON.parse(cached); } catch (_) {}
-            }
-            return null;
-        }
-
-        function getUnlockKey(projectId) {
-            return `stealth_unlock:${projectId}`;
-        }
-
-        function isProjectUnlocked(project) {
-            if (!project || !project.isSecret) return true;
-            return sessionStorage.getItem(getUnlockKey(project.id)) === "1";
-        }
-
-        function canCurrentUserSeeProject(project) {
-            if (!project) return false;
-            if (!project.isSecret) return true;
-
-            const user = getCurrentUser();
-            const uid = user?.uid ? String(user.uid).toLowerCase().trim() : null;
-            const email = user?.email ? String(user.email).toLowerCase().trim() : null;
-
-            const allowed = Array.isArray(project.allowedManagers) ? project.allowedManagers : [];
-            const allowedNormalized = allowed.map(x => String(x).toLowerCase().trim());
-
-            const uidOk = uid ? allowedNormalized.includes(uid) : false;
-            const emailOk = email ? allowedNormalized.includes(email) : false;
-
-            return uidOk || emailOk || isProjectUnlocked(project);
-        }
-
-        function renderTasks() {
-            let state = loadDatabase();
-            enforceProjectMembersForTasks(state);
-
-            // Note: modal selects are populated later in renderTasks() after we render project options.
-            // This prevents cases where task-project-select value/options are still empty.
-            renderAssignedToForSelectedProject();
-
-
-            const body = document.getElementById("tasks-table-body");
-            body.innerHTML = "";
-
-            const visibleProjects = state.projects.filter(p => canCurrentUserSeeProject(p));
-
-            const projMap = {};
-            visibleProjects.forEach(p => projMap[p.id] = p.name);
-
-
-            const memberMap = { "None": "Chưa được giao" };
-            state.members.forEach(m => memberMap[m.id] = m.name);
-
-            // Filter tasks theo project stealth (không render task thuộc project ẩn)
-            const visibleProjectIds = new Set(visibleProjects.map(p => p.id));
-            state.tasks.filter(t => visibleProjectIds.has(t.projectId)).forEach(t => {
-                const ownerName = memberMap[t.assignedTo || "None"];
-                let priorityClass = "text-blue-400 bg-blue-500/10 border-blue-500/20";
-                if (t.priority === "Cao") priorityClass = "text-rose-400 bg-rose-500/10 border-rose-500/20";
-                else if (t.priority === "Trung Bình") priorityClass = "text-amber-400 bg-amber-500/10 border-amber-500/20";
-
-                let isUnassigned = (t.assignedTo === 'None' || !t.assignedTo);
-
-                const tr = document.createElement("tr");
-                tr.className = "hover:bg-slate-900/40 transition-all text-sm";
-                tr.innerHTML = `
-                    <td class="p-4 pl-6 font-bold text-slate-200">${t.name}</td>
-                    <td class="p-4 text-slate-400">${projMap[t.projectId] || "N/A"}</td>
-                    <td class="p-4"><span class="px-2 py-0.5 text-xs rounded border font-bold ${priorityClass}">${t.priority}</span></td>
-                    <td class="p-4"><span class="px-2.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-400 font-mono">${t.skill}</span></td>
-                    <td class="p-4">
-                        <span class="font-semibold ${isUnassigned ? 'text-amber-400/80 italic' : 'text-slate-200'}">
-                            <i class="fa-solid ${isUnassigned ? 'fa-user-slash text-amber-500/50' : 'fa-circle-user text-indigo-400'} mr-1.5 text-xs"></i>
-                            ${ownerName}
-                        </span>
-                    </td>
-                    <td class="p-4">
-                        <select class="bg-slate-950 border border-slate-800 rounded px-2.5 py-1 text-xs text-slate-300 font-semibold select-status" data-id="${t.id}">
-                            <option value="To-Do" ${t.status === 'To-Do' ? 'selected' : ''}>To-Do</option>
-                            <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
-                            <option value="Done" ${t.status === 'Done' ? 'selected' : ''}>Done</option>
-                        </select>
-                    </td>
-                    <td class="p-4 pr-6 text-right space-x-3">
-                        ${isUnassigned ? `<button class="text-xs font-bold bg-indigo-600/20 text-indigo-400 border border-indigo-500/20 px-2.5 py-1 rounded hover:bg-indigo-600/35 transition-all btn-ai-assign" data-id="${t.id}"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Giao Việc AI</button>` : ''}
-                        <button class="text-slate-500 hover:text-rose-400 transition-all btn-delete-task" data-id="${t.id}"><i class="fa-regular fa-trash-can"></i></button>
-                    </td>
-                `;
-                body.appendChild(tr);
-            });
-
-            // Set up modal project select options
-            const selectProj = document.getElementById("task-project-select");
-            selectProj.innerHTML = "";
-            visibleProjects.forEach(p => {
-                selectProj.innerHTML += `<option value="${p.id}">${p.name}</option>`;
-            });
-
-            // Ensure modal selects always have a valid default value
-            // (prevents assigned-to select being empty when user opens modal)
-            if (!selectProj.value && visibleProjects.length > 0) {
-                selectProj.value = visibleProjects[0].id;
-            }
-            // Re-render assignee options based on current selected project
-            renderAssignedToForSelectedProject();
-
-            // Handlers
-            document.querySelectorAll(".select-status").forEach(select => {
-                select.addEventListener("change", (e) => {
-                    let currentDb = loadDatabase();
-                    let t = currentDb.tasks.find(task => task.id === e.target.getAttribute("data-id"));
-                    if(t) {
-                        const proj = (currentDb.projects || []).find(p => p.id === t.projectId);
-                        if (proj && !canCurrentUserSeeProject(proj)) {
-                            alert("Không có quyền cập nhật task thuộc dự án ẩn.");
-                            return;
-                        }
-                        t.status = e.target.value;
-                        saveDatabase(currentDb);
-                        renderTasks();
-                    }
-                });
-            });
-
-            document.querySelectorAll(".btn-ai-assign").forEach(btn => {
-                btn.addEventListener("click", (e) => {
-                    let currentDb = loadDatabase();
-                    let t = currentDb.tasks.find(task => task.id === e.currentTarget.getAttribute("data-id"));
-                    if(t) {
-                        const proj = (currentDb.projects || []).find(p => p.id === t.projectId);
-                        if (proj && !canCurrentUserSeeProject(proj)) {
-                            alert("Không có quyền gán task thuộc dự án ẩn.");
-                            return;
-                        }
-                        const result = runAIEngineForTask(t, currentDb);
-                        if(result.bestMemberId) {
-                            t.assignedTo = result.bestMemberId;
-                            t.status = "In Progress";
-                            saveDatabase(currentDb);
-                            alert("Đã gán thành công! Hãy xem lịch sử chi tiết ở trang Dashboard.");
-                            renderTasks();
-                        } else {
-                            alert("Không tìm thấy nhân sự trống lịch phù hợp kỹ năng này!");
-                        }
-                    }
-                });
-            });
-
-            document.querySelectorAll(".btn-delete-task").forEach(btn => {
-                btn.addEventListener("click", (e) => {
-                    const id = e.currentTarget.getAttribute("data-id");
-                    if(confirm("Xóa công việc này?")) {
-                        let currentDb = loadDatabase();
-                        const t = (currentDb.tasks || []).find(x => x.id === id);
-                        if (t) {
-                            const proj = (currentDb.projects || []).find(p => p.id === t.projectId);
-                            if (proj && !canCurrentUserSeeProject(proj)) {
-                                alert("Không có quyền xóa task thuộc dự án ẩn.");
-                                return;
-                            }
-                        }
-                        currentDb.tasks = currentDb.tasks.filter(t => t.id !== id);
-                        saveDatabase(currentDb);
-                        renderTasks();
-                    }
-                });
-            });
-        }
-
-        function renderAssignedToForSelectedProject() {
-            const projectId = document.getElementById("task-project-select")?.value;
-            if (!projectId) return;
-
-            const db = loadDatabase();
-            const proj = (db.projects || []).find(p => p.id === projectId);
-            const allowed = new Set(Array.isArray(proj?.projectMembers) ? proj.projectMembers : []);
-
-            const select = document.getElementById("task-assigned-to");
-            if (!select) return;
-
-            const current = select.value;
-            select.innerHTML = `<option value="None" selected>Chưa được giao</option>`;
-
-            (db.members || []).forEach(m => {
-                if (allowed.has(m.id)) {
-                    const opt = document.createElement("option");
-                    opt.value = m.id;
-                    opt.textContent = m.name;
-                    select.appendChild(opt);
-                }
-            });
-
-            if (current && current !== "None" && allowed.has(current)) {
-                select.value = current;
-            }
-        }
-
-        document.getElementById("task-project-select").addEventListener("change", () => {
-            renderAssignedToForSelectedProject();
-        });
-
-        document.getElementById("form-task").addEventListener("submit", (e) => {
-            e.preventDefault();
-            const name = document.getElementById("task-name").value.trim();
-            const projectId = document.getElementById("task-project-select").value;
-
-            const priority = document.getElementById("task-priority").value;
-            const skill = document.getElementById("task-skill").value.trim();
-
-            let currentDb = loadDatabase();
-            currentDb.tasks.push({
-                id: "t_" + Date.now(),
-                name,
-                projectId,
-                priority,
-                skill,
-                assignedTo: document.getElementById("task-assigned-to").value || "None",
-
-                status: "To-Do"
-            });
-            saveDatabase(currentDb);
-            document.getElementById("form-task").reset();
-            toggleModal("modal-task", false);
-            renderTasks();
-        });
-
-        document.addEventListener("DOMContentLoaded", renderTasks);
-    </script>
+  <script src="js/components.js"></script>
+  <script type="module" src="js/pages/tasksPage.js"></script>
 </body>
 </html>

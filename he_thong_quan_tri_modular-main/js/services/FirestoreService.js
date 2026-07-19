@@ -1,11 +1,6 @@
-// FirestoreService.js
-// Firestore is the source of truth. localStorage is only for cache/drafts.
-
 import { auth, db } from '../firebase.js';
-
 import {
-  arrayRemove,
-  arrayUnion,
+  Timestamp,
   collection,
   deleteDoc,
   doc,
@@ -21,884 +16,768 @@ import {
   where,
   writeBatch
 } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
+import {
+  hasCompletedProfileOnboarding,
+  hasValidSkills,
+  normalizeSkills
+} from '../skillCatalog.js';
 
-const COLLECTIONS = {
+export const COLLECTIONS = Object.freeze({
   users: 'users',
-  projects: 'projects'
-};
-
-const SUBCOLLECTIONS = {
-  members: 'members',
+  projects: 'projects',
+  projectMembers: 'projectMembers',
   tasks: 'tasks',
-  settings: 'settings',
-  boards: 'boards'
-};
+  assignmentDecisions: 'assignmentDecisions'
+});
+
+export const MEMBER_SKILLS_REQUIRED_MESSAGE =
+  'Thành viên này chưa cập nhật kỹ năng cá nhân, không thể thêm vào dự án';
+
+const TASK_STATUSES = new Set([
+  'pending_approval',
+  'assigned',
+  'in_progress',
+  'completed',
+  'cancelled'
+]);
 
 function requireSignedIn() {
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('AUTH_REQUIRED: please sign in before using Firestore.');
-  }
+  if (!user) throw new Error('AUTH_REQUIRED');
   return user;
 }
 
-function normalizeEmail(email) {
-  return String(email || '').trim().toLowerCase();
+function normalizeEmail(value) {
+  return String(value || '').trim().toLowerCase();
 }
 
-function uniqueStrings(values) {
-  return [...new Set((values || []).map((value) => String(value || '').trim()).filter(Boolean))];
-}
-
-function toDateMillis(value) {
+function toMillis(value) {
   if (!value) return 0;
   if (typeof value.toMillis === 'function') return value.toMillis();
   const parsed = new Date(value).getTime();
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function sortByCreatedAtDesc(items) {
-  return [...items].sort((a, b) => toDateMillis(b.createdAt) - toDateMillis(a.createdAt));
+function sortNewest(items) {
+  return [...items].sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 }
 
-function publicUserPayload(user) {
-  const email = normalizeEmail(user.email);
-  const displayName = user.displayName || user.name || '';
-  const existingProfile = user.profile && typeof user.profile === 'object' ? user.profile : {};
-  const strengths = normalizeStrengths(user.strengths || existingProfile.strengths);
-  const skillLevel = normalizeSkillLevel(user.skillLevel || existingProfile.skillLevel);
-  const mainTasks = String(user.mainTasks || existingProfile.mainTasks || '').trim();
-
-  return {
-    uid: String(user.uid),
-    displayName,
-    name: user.name || displayName,
-    email,
-    emailLower: email,
-    profile: {
-      email,
-      strengths,
-      skillLevel,
-      mainTasks
-    },
-    strengths,
-    skillLevel,
-    mainTasks,
-    avatar: user.photoURL || user.avatar || '',
-    role: user.role || 'member',
-    skills: Array.isArray(user.skills) ? user.skills : [],
-    maxWorkload: Number.isFinite(Number(user.maxWorkload)) ? Number(user.maxWorkload) : 4,
-    updatedAt: serverTimestamp(),
-    createdAt: user.createdAt || serverTimestamp()
-  };
+function memberDocumentId(projectId, userId) {
+  return `${String(projectId)}_${String(userId)}`;
 }
 
-function normalizeStrengths(values) {
-  if (Array.isArray(values)) return uniqueStrings(values);
-  return uniqueStrings(String(values || '').split(','));
+function safeRole(role) {
+  return role === 'leader' ? 'leader' : 'member';
 }
 
-function normalizeSkillLevel(value) {
-  const level = String(value || '').trim();
-  return ['Junior', 'Mid', 'Senior'].includes(level) ? level : 'Mid';
-}
-
-function normalizeProjectMember(member = {}) {
-  const email = normalizeEmail(member.email);
-  const role = member.role || (member.mainRole === 'Project Owner' ? 'owner' : 'member');
-
-  return {
-    userId: String(member.userId || member.uid || member.id || ''),
-    email,
-    displayName: member.displayName || member.name || email,
-    role,
-    mainRole: member.mainRole || (role === 'owner' ? 'Project Owner' : ''),
-    strengths: normalizeStrengths(member.strengths),
-    skillLevel: normalizeSkillLevel(member.skillLevel),
-    joinedAt: member.joinedAt || new Date().toISOString()
-  };
-}
-
-function profileSource(user = {}, profile = {}) {
-  const hasExplicitProfile = profile && Object.keys(profile).length > 0;
-  if (hasExplicitProfile) return profile;
-  if (user.profile && typeof user.profile === 'object') return user.profile;
-  return user;
-}
-
-function projectMemberPayload({ projectId, user, role = 'member', addedBy, profile = {} }) {
-  const email = normalizeEmail(user.email);
-  const source = profileSource(user, profile);
-  const mainRole = source.mainRole || source.mainTasks || (role === 'owner' ? 'Project Owner' : '');
-
-  return {
-    projectId: String(projectId),
-    userId: String(user.uid || user.userId || user.id),
-    email,
-    displayName: user.displayName || user.name || email,
-    role,
-    mainRole,
-    strengths: normalizeStrengths(source.strengths),
-    skillLevel: normalizeSkillLevel(source.skillLevel),
-    addedBy: String(addedBy || ''),
-    joinedAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  };
-}
-
-function projectMemberArrayPayload({ user, role = 'member', profile = {} }) {
-  const email = normalizeEmail(user.email);
-  const source = profileSource(user, profile);
-  const mainRole = source.mainRole || source.mainTasks || (role === 'owner' ? 'Project Owner' : '');
-
-  return normalizeProjectMember({
-    userId: user.uid || user.userId || user.id,
-    email,
-    displayName: user.displayName || user.name || email,
-    role,
-    mainRole,
-    strengths: source.strengths,
-    skillLevel: source.skillLevel,
-    joinedAt: source.joinedAt
-  });
-}
-
-function keywordTokens(values) {
-  return uniqueStrings(
-    values
-      .flatMap((value) => String(value || '').split(/[\s,;#/|]+/))
-      .map((value) => value.toLowerCase())
+function managerFromSnapshots(currentUser, project, currentProfile, membership) {
+  return Boolean(
+    currentProfile?.role === 'admin' ||
+      project?.ownerId === currentUser.uid ||
+      membership?.role === 'leader'
   );
 }
 
-function taskKeywords(task = {}) {
-  return keywordTokens([
-    task.title,
-    task.name,
-    task.skill,
-    ...(Array.isArray(task.keywords) ? task.keywords : [task.keywords]),
-    ...(Array.isArray(task.tags) ? task.tags : [task.tags]),
-    ...(Array.isArray(task.requiredSkills) ? task.requiredSkills : [])
-  ]);
-}
-
-function skillLevelWeight(level) {
-  if (level === 'Senior') return 3;
-  if (level === 'Mid') return 2;
-  return 1;
-}
-
-function assigneeEmail(task = {}) {
-  return normalizeEmail(task.assignee || task.assignedTo);
-}
-
-function isTaskUnassigned(task = {}) {
-  const assignee = String(task.assignee || task.assignedTo || '').trim();
-  return !assignee || assignee === 'None';
-}
-
-function scoreMemberForTask(member, task, activeCount = 0) {
-  const taskSet = new Set(taskKeywords(task));
-  const strengths = normalizeStrengths(member.strengths).map((value) => value.toLowerCase());
-  const roleTokens = keywordTokens([member.mainRole, member.role]);
-
-  let score = 0;
-
-  // Exact strength-to-keyword matches are the strongest signal.
-  strengths.forEach((strength) => {
-    const strengthTokens = keywordTokens([strength]);
-    strengthTokens.forEach((token) => {
-      if (taskSet.has(token)) score += 10;
-    });
-
-    // Partial phrases still matter, e.g. "Bug fixing" vs "fix login bug".
-    if ([...taskSet].some((token) => strength.includes(token) || token.includes(strength))) {
-      score += 4;
-    }
-  });
-
-  // Main role is a secondary tie-breaker.
-  roleTokens.forEach((token) => {
-    if (taskSet.has(token)) score += 3;
-  });
-
-  // Seniority is useful, but kept lower than skill match to avoid overloading seniors.
-  score += skillLevelWeight(member.skillLevel);
-
-  // Light load balancing: prefer a similarly skilled member with less active work.
-  score -= activeCount * 0.5;
-
-  return score;
-}
-
-function pickBestMemberForTask(task, members, activeCounts) {
-  let best = null;
-  let bestScore = 0;
-
-  members.forEach((member) => {
-    if (!member.email) return;
-    const score = scoreMemberForTask(member, task, activeCounts.get(member.email) || 0);
-    if (score > bestScore) {
-      best = member;
-      bestScore = score;
-    }
-  });
-
-  return best ? { member: best, score: bestScore } : null;
+function cleanSuggestion(suggestion) {
+  return {
+    userId: String(suggestion.userId),
+    displayName: String(suggestion.displayName || suggestion.userId),
+    avatar: suggestion.avatar || null,
+    matchScore: Math.max(0, Math.min(100, Math.round(Number(suggestion.matchScore) || 0))),
+    matchedSkills: Array.isArray(suggestion.matchedSkills) ? suggestion.matchedSkills.slice(0, 8) : [],
+    currentWorkload: {
+      activeTaskCount: Math.max(0, Number(suggestion.currentWorkload?.activeTaskCount) || 0),
+      estimatedHours: Math.max(0, Number(suggestion.currentWorkload?.estimatedHours) || 0)
+    },
+    scoreBreakdown: {
+      skillMatchScore: Math.max(0, Number(suggestion.scoreBreakdown?.skillMatchScore) || 0),
+      availabilityScore: Math.max(0, Number(suggestion.scoreBreakdown?.availabilityScore) || 0),
+      workloadBalanceScore: Math.max(0, Number(suggestion.scoreBreakdown?.workloadBalanceScore) || 0)
+    },
+    reasons: Array.isArray(suggestion.reasons)
+      ? suggestion.reasons.map((reason) => String(reason).slice(0, 300)).slice(0, 5)
+      : [],
+    generatedAt: Timestamp.now()
+  };
 }
 
 export default class FirestoreService {
-  async createUser(user) {
-    if (!user?.uid) throw new Error('createUser: missing uid');
+  async createUser(firebaseUser) {
+    if (!firebaseUser?.uid) throw new Error('createUser: missing uid');
+    const ref = doc(db, COLLECTIONS.users, firebaseUser.uid);
 
-    const ref = doc(db, COLLECTIONS.users, String(user.uid));
-    const existing = await getDoc(ref);
-    const existingData = existing.exists() ? existing.data() : {};
-    const payload = publicUserPayload({
-      ...existingData,
-      ...user,
-      profile: user.profile || existingData.profile,
-      strengths: user.strengths || existingData.strengths,
-      skillLevel: user.skillLevel || existingData.skillLevel,
-      mainTasks: user.mainTasks || existingData.mainTasks
+    return runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      if (snapshot.exists()) return { id: snapshot.id, ...snapshot.data() };
+
+      const email = normalizeEmail(firebaseUser.email);
+      const profile = {
+        uid: firebaseUser.uid,
+        displayName: String(firebaseUser.displayName || email.split('@')[0] || '').trim(),
+        email,
+        emailLower: email,
+        avatar: firebaseUser.photoURL || null,
+        role: 'member',
+        skills: [],
+        onboardingCompleted: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      };
+      transaction.set(ref, profile);
+      return { id: firebaseUser.uid, ...profile };
     });
-    if (existing.exists()) delete payload.createdAt;
+  }
 
-    await setDoc(ref, payload, { merge: true });
-    return { id: user.uid };
+  async getCurrentUserProfile(uid) {
+    const userId = uid || requireSignedIn().uid;
+    const snapshot = await getDoc(doc(db, COLLECTIONS.users, String(userId)));
+    return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
   }
 
   async getUser(uid) {
     if (!uid) return null;
-    const ref = doc(db, COLLECTIONS.users, String(uid));
-    const snap = await getDoc(ref);
-    return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    return this.getCurrentUserProfile(uid);
   }
 
   async getUsers() {
     requireSignedIn();
-    const snap = await getDocs(collection(db, COLLECTIONS.users));
-    return snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => normalizeEmail(a.email).localeCompare(normalizeEmail(b.email)));
+    const snapshot = await getDocs(collection(db, COLLECTIONS.users));
+    return snapshot.docs
+      .map((item) => ({ id: item.id, ...item.data() }))
+      .sort((a, b) => String(a.displayName || a.email).localeCompare(String(b.displayName || b.email)));
   }
 
-  async updateUserProfile(uid, profile = {}) {
-    const currentUser = requireSignedIn();
-    if (!uid) throw new Error('updateUserProfile: missing uid');
-    if (String(uid) !== currentUser.uid) {
-      throw new Error('ONLY_SELF_PROFILE_UPDATE_ALLOWED');
-    }
-
-    const email = normalizeEmail(currentUser.email);
-    const strengths = normalizeStrengths(profile.strengths);
-    const skillLevel = normalizeSkillLevel(profile.skillLevel);
-    const mainTasks = String(profile.mainTasks || '').trim();
-
-    const payload = {
-      email,
-      emailLower: email,
-      profile: {
-        email,
-        strengths,
-        skillLevel,
-        mainTasks
+  subscribeUsers(callback, onError) {
+    requireSignedIn();
+    return onSnapshot(
+      collection(db, COLLECTIONS.users),
+      (snapshot) => {
+        const users = snapshot.docs
+          .map((item) => ({ id: item.id, ...item.data() }))
+          .sort((a, b) => String(a.displayName || a.email).localeCompare(String(b.displayName || b.email)));
+        callback(users);
       },
-      strengths,
-      skillLevel,
-      mainTasks,
+      onError
+    );
+  }
+
+  async updateUserProfile(uid, profileData = {}) {
+    const currentUser = requireSignedIn();
+    if (String(uid) !== currentUser.uid) throw new Error('ONLY_SELF_PROFILE_UPDATE_ALLOWED');
+
+    const patch = {
       updatedAt: serverTimestamp()
     };
+    if (Object.hasOwn(profileData, 'displayName')) {
+      patch.displayName = String(profileData.displayName || '').trim().slice(0, 120);
+    }
+    if (Object.hasOwn(profileData, 'avatar')) {
+      patch.avatar = profileData.avatar ? String(profileData.avatar).trim().slice(0, 1000) : null;
+    }
+    if (Object.hasOwn(profileData, 'skills')) {
+      const skills = normalizeSkills(profileData.skills);
+      if (!skills.length) throw new Error('Vui lòng chọn ít nhất một kỹ năng.');
+      patch.skills = skills;
+      patch.onboardingCompleted = true;
+    }
 
-    await updateDoc(doc(db, COLLECTIONS.users, String(uid)), payload);
-    return { id: uid, ...payload };
+    await updateDoc(doc(db, COLLECTIONS.users, currentUser.uid), patch);
+    return this.getCurrentUserProfile(currentUser.uid);
+  }
+
+  async saveUserSkills(uid, skills) {
+    const normalized = normalizeSkills(skills);
+    if (!normalized.length) throw new Error('Vui lòng chọn ít nhất một kỹ năng.');
+    return this.updateUserProfile(uid, { skills: normalized });
+  }
+
+  async hasCompletedOnboarding(uid) {
+    return hasCompletedProfileOnboarding(await this.getCurrentUserProfile(uid));
   }
 
   async findUserByEmail(email) {
+    requireSignedIn();
     const emailLower = normalizeEmail(email);
     if (!emailLower) return null;
-
-    const q = query(
-      collection(db, COLLECTIONS.users),
-      where('emailLower', '==', emailLower),
-      limit(1)
+    const snapshot = await getDocs(
+      query(
+        collection(db, COLLECTIONS.users),
+        where('emailLower', '==', emailLower),
+        limit(1)
+      )
     );
-
-    const snap = await getDocs(q);
-    const first = snap.docs[0];
+    const first = snapshot.docs[0];
     return first ? { id: first.id, ...first.data() } : null;
   }
 
-  async createProject(project = {}) {
+  async createProject(projectData = {}) {
     const currentUser = requireSignedIn();
-    const projectRef = project.id
-      ? doc(db, COLLECTIONS.projects, String(project.id))
-      : doc(collection(db, COLLECTIONS.projects));
+    const profile = await this.getCurrentUserProfile(currentUser.uid);
+    if (!hasCompletedProfileOnboarding(profile)) throw new Error('ONBOARDING_REQUIRED');
 
-    const name = project.name || project.projectName || project.title || '';
-    if (!name.trim()) throw new Error('createProject: missing project name');
+    const name = String(projectData.name || projectData.title || '').trim();
+    if (!name) throw new Error('Vui lòng nhập tên dự án.');
 
-    const code = String(project.code || project.projectCode || '').trim().toUpperCase();
-    const memberIds = uniqueStrings([currentUser.uid]);
-    const ownerMember = projectMemberArrayPayload({
-      user: currentUser,
-      role: 'owner',
-      profile: {
-        mainRole: 'Project Owner',
-        strengths: project.ownerStrengths || [],
-        skillLevel: project.ownerSkillLevel || 'Senior'
-      }
-    });
-
-    const payload = {
-      code,
-      name: name.trim(),
-      title: name.trim(),
-      description: project.description || '',
-      status: project.status || 'active',
+    const projectRef = doc(collection(db, COLLECTIONS.projects));
+    const membershipRef = doc(
+      db,
+      COLLECTIONS.projectMembers,
+      memberDocumentId(projectRef.id, currentUser.uid)
+    );
+    const project = {
+      code: String(projectData.code || '').trim().toUpperCase().slice(0, 30),
+      name: name.slice(0, 160),
+      description: String(projectData.description || '').trim().slice(0, 2000),
+      status: projectData.status || 'active',
       ownerId: currentUser.uid,
-      ownerEmail: normalizeEmail(currentUser.email),
-      ownerDisplayName: currentUser.displayName || '',
-      createdBy: normalizeEmail(currentUser.email),
-      members: [ownerMember],
-      memberEmails: [ownerMember.email],
-      memberIds,
-      memberCount: memberIds.length,
-      visibility: 'private',
+      createdBy: currentUser.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
+    };
+    const membership = {
+      projectId: projectRef.id,
+      userId: currentUser.uid,
+      role: 'leader',
+      joinedAt: serverTimestamp(),
+      addedBy: currentUser.uid
     };
 
     const batch = writeBatch(db);
-    batch.set(projectRef, payload);
-
-    batch.set(
-      doc(projectRef, SUBCOLLECTIONS.members, currentUser.uid),
-      projectMemberPayload({
-        projectId: projectRef.id,
-        user: currentUser,
-        role: 'owner',
-        addedBy: currentUser.uid,
-        profile: ownerMember
-      })
-    );
-
-    batch.set(doc(projectRef, SUBCOLLECTIONS.settings, 'default'), {
-      projectId: projectRef.id,
-      defaultTaskStatus: 'To-Do',
-      allowMemberTaskUpdates: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-
-    batch.set(doc(projectRef, SUBCOLLECTIONS.boards, 'default'), {
-      projectId: projectRef.id,
-      name: 'Default board',
-      columns: ['To-Do', 'In Progress', 'Done'],
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-
+    batch.set(projectRef, project);
+    batch.set(membershipRef, membership);
     await batch.commit();
-
-    const syncedAt = new Date().toISOString();
-    return {
-      id: projectRef.id,
-      ...payload,
-      createdAt: syncedAt,
-      updatedAt: syncedAt
-    };
+    return { id: projectRef.id, ...project };
   }
 
   async getProject(projectId) {
     if (!projectId) return null;
-    const snap = await getDoc(doc(db, COLLECTIONS.projects, String(projectId)));
-    return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    const snapshot = await getDoc(doc(db, COLLECTIONS.projects, String(projectId)));
+    return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
   }
 
-  async getProjects({ ownerId, uid } = {}) {
+  async getProjects() {
     const currentUser = requireSignedIn();
-    const viewerUid = uid || currentUser.uid;
-    const colRef = collection(db, COLLECTIONS.projects);
+    const profile = await this.getCurrentUserProfile(currentUser.uid);
 
-    const constraints = ownerId
-      ? [where('ownerId', '==', String(ownerId)), where('memberIds', 'array-contains', viewerUid)]
-      : [where('memberIds', 'array-contains', viewerUid)];
+    if (profile?.role === 'admin') {
+      const snapshot = await getDocs(collection(db, COLLECTIONS.projects));
+      return sortNewest(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+    }
 
-    const snap = await getDocs(query(colRef, ...constraints));
-    return sortByCreatedAtDesc(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    const memberships = await getDocs(
+      query(
+        collection(db, COLLECTIONS.projectMembers),
+        where('userId', '==', currentUser.uid)
+      )
+    );
+    const projects = await Promise.all(
+      memberships.docs.map((membership) => this.getProject(membership.data().projectId))
+    );
+    return sortNewest(projects.filter(Boolean));
   }
 
-  subscribeProjects(cb, onError) {
+  subscribeProjects(callback, onError) {
     const currentUser = requireSignedIn();
-    const q = query(
-      collection(db, COLLECTIONS.projects),
-      where('memberIds', 'array-contains', currentUser.uid)
-    );
+    let stopped = false;
+    let unsubscribeMemberships = () => {};
+    const projectUnsubscribers = new Map();
+    const projectData = new Map();
 
-    return onSnapshot(
-      q,
-      (snap) => {
-        cb(sortByCreatedAtDesc(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
-      },
-      (error) => {
-        if (onError) onError(error);
-        else console.error('subscribeProjects error:', error);
-      }
-    );
+    const emit = () => callback(sortNewest([...projectData.values()]));
+    const stopProjectListeners = () => {
+      projectUnsubscribers.forEach((unsubscribe) => unsubscribe());
+      projectUnsubscribers.clear();
+      projectData.clear();
+    };
+
+    this.getCurrentUserProfile(currentUser.uid)
+      .then((profile) => {
+        if (stopped) return;
+        if (profile?.role === 'admin') {
+          unsubscribeMemberships = onSnapshot(
+            collection(db, COLLECTIONS.projects),
+            (snapshot) => callback(sortNewest(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })))),
+            onError
+          );
+          return;
+        }
+
+        unsubscribeMemberships = onSnapshot(
+          query(
+            collection(db, COLLECTIONS.projectMembers),
+            where('userId', '==', currentUser.uid)
+          ),
+          (membershipSnapshot) => {
+            const nextIds = new Set(membershipSnapshot.docs.map((item) => item.data().projectId));
+            projectUnsubscribers.forEach((unsubscribe, projectId) => {
+              if (nextIds.has(projectId)) return;
+              unsubscribe();
+              projectUnsubscribers.delete(projectId);
+              projectData.delete(projectId);
+            });
+
+            nextIds.forEach((projectId) => {
+              if (projectUnsubscribers.has(projectId)) return;
+              const unsubscribe = onSnapshot(
+                doc(db, COLLECTIONS.projects, projectId),
+                (snapshot) => {
+                  if (snapshot.exists()) projectData.set(projectId, { id: snapshot.id, ...snapshot.data() });
+                  else projectData.delete(projectId);
+                  emit();
+                },
+                onError
+              );
+              projectUnsubscribers.set(projectId, unsubscribe);
+            });
+            if (!nextIds.size) emit();
+          },
+          onError
+        );
+      })
+      .catch((error) => onError?.(error));
+
+    return () => {
+      stopped = true;
+      unsubscribeMemberships();
+      stopProjectListeners();
+    };
+  }
+
+  async canManageProject(projectId) {
+    const currentUser = requireSignedIn();
+    const [project, profile, membership] = await Promise.all([
+      this.getProject(projectId),
+      this.getCurrentUserProfile(currentUser.uid),
+      this.getProjectMember(projectId, currentUser.uid)
+    ]);
+    return managerFromSnapshots(currentUser, project, profile, membership);
   }
 
   async updateProject(projectId, patch = {}) {
-    if (!projectId) throw new Error('updateProject: missing projectId');
-    const blockedFields = [
-      'ownerId',
-      'ownerEmail',
-      'createdBy',
-      'memberIds',
-      'memberEmails',
-      'members',
-      'memberCount',
-      'createdAt'
-    ];
-    const sanitized = { ...patch };
-    blockedFields.forEach((field) => delete sanitized[field]);
-
+    if (!(await this.canManageProject(projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
+    const allowed = {};
+    for (const field of ['code', 'name', 'description', 'status']) {
+      if (Object.hasOwn(patch, field)) allowed[field] = String(patch[field] || '').trim();
+    }
     await updateDoc(doc(db, COLLECTIONS.projects, String(projectId)), {
-      ...sanitized,
+      ...allowed,
       updatedAt: serverTimestamp()
     });
   }
 
   async deleteProject(projectId) {
-    if (!projectId) throw new Error('deleteProject: missing projectId');
-    await deleteDoc(doc(db, COLLECTIONS.projects, String(projectId)));
+    if (!(await this.canManageProject(projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
+    const [members, tasks] = await Promise.all([
+      getDocs(query(collection(db, COLLECTIONS.projectMembers), where('projectId', '==', projectId))),
+      getDocs(query(collection(db, COLLECTIONS.tasks), where('projectId', '==', projectId)))
+    ]);
+    const dependentDocs = [...members.docs, ...tasks.docs];
+    if (dependentDocs.length > 450) throw new Error('PROJECT_TOO_LARGE_FOR_CLIENT_DELETE');
+    const batch = writeBatch(db);
+    dependentDocs.forEach((item) => batch.delete(item.ref));
+    batch.delete(doc(db, COLLECTIONS.projects, String(projectId)));
+    await batch.commit();
   }
 
-  async addProjectMemberByEmail(projectId, email, role = 'member', profile = {}) {
-    const user = await this.findUserByEmail(email);
-    if (!user) {
-      throw new Error('USER_NOT_FOUND: no account exists for this email.');
-    }
-
-    return this.addProjectMemberByUid(projectId, user.uid || user.id, role, profile);
+  async addProjectMemberByEmail(projectId, email, role = 'member') {
+    const targetUser = await this.findUserByEmail(email);
+    if (!targetUser) throw new Error('Không tìm thấy tài khoản với email này.');
+    if (!hasValidSkills(targetUser)) throw new Error(MEMBER_SKILLS_REQUIRED_MESSAGE);
+    return this.addProjectMemberByUid(projectId, targetUser.uid || targetUser.id, role);
   }
 
-  async addProjectMemberByUid(projectId, userId, role = 'member', profile = {}) {
+  async addProjectMemberByUid(projectId, userId, role = 'member') {
     const currentUser = requireSignedIn();
-    if (!projectId) throw new Error('addProjectMemberByUid: missing projectId');
-    if (!userId) throw new Error('addProjectMemberByUid: missing userId');
-
-    const targetUser = await this.getUser(userId);
-    if (!targetUser) throw new Error('USER_NOT_FOUND: target user profile is missing.');
-
     const projectRef = doc(db, COLLECTIONS.projects, String(projectId));
-    const memberRef = doc(projectRef, SUBCOLLECTIONS.members, String(userId));
+    const userRef = doc(db, COLLECTIONS.users, String(userId));
+    const currentProfileRef = doc(db, COLLECTIONS.users, currentUser.uid);
+    const managerMembershipRef = doc(
+      db,
+      COLLECTIONS.projectMembers,
+      memberDocumentId(projectId, currentUser.uid)
+    );
+    const memberRef = doc(
+      db,
+      COLLECTIONS.projectMembers,
+      memberDocumentId(projectId, userId)
+    );
 
-    await runTransaction(db, async (transaction) => {
-      const projectSnap = await transaction.get(projectRef);
-      if (!projectSnap.exists()) throw new Error('PROJECT_NOT_FOUND');
+    return runTransaction(db, async (transaction) => {
+      const [projectSnapshot, userSnapshot, currentProfileSnapshot, managerSnapshot, memberSnapshot] =
+        await Promise.all([
+          transaction.get(projectRef),
+          transaction.get(userRef),
+          transaction.get(currentProfileRef),
+          transaction.get(managerMembershipRef),
+          transaction.get(memberRef)
+        ]);
 
-      const project = projectSnap.data();
-      if (project.ownerId !== currentUser.uid) {
-        throw new Error('ONLY_OWNER_CAN_ADD_MEMBERS');
+      if (!projectSnapshot.exists()) throw new Error('PROJECT_NOT_FOUND');
+      if (!userSnapshot.exists()) throw new Error('Không tìm thấy hồ sơ người dùng.');
+      if (!hasValidSkills(userSnapshot.data())) throw new Error(MEMBER_SKILLS_REQUIRED_MESSAGE);
+      if (
+        !managerFromSnapshots(
+          currentUser,
+          projectSnapshot.data(),
+          currentProfileSnapshot.data(),
+          managerSnapshot.exists() ? managerSnapshot.data() : null
+        )
+      ) {
+        throw new Error('Chỉ Leader, chủ dự án hoặc Admin mới có thể thêm thành viên.');
       }
+      if (memberSnapshot.exists()) throw new Error('Thành viên đã có trong dự án.');
 
-      const memberIds = Array.isArray(project.memberIds) ? project.memberIds : [];
-      const members = Array.isArray(project.members) ? project.members.map(normalizeProjectMember) : [];
-      const memberEmails = Array.isArray(project.memberEmails)
-        ? project.memberEmails.map(normalizeEmail)
-        : members.map((member) => member.email).filter(Boolean);
-      const alreadyMember = memberIds.includes(String(userId));
-      const memberProfile = projectMemberArrayPayload({
-        user: targetUser,
-        role,
-        profile
-      });
-      const nextMembers = [
-        ...members.filter((member) => member.userId !== String(userId)),
-        memberProfile
-      ];
-      const nextMemberEmails = uniqueStrings([
-        ...memberEmails,
-        ...nextMembers.map((member) => member.email)
-      ]);
-
-      transaction.set(
-        memberRef,
-        projectMemberPayload({
-          projectId,
-          user: targetUser,
-          role,
-          addedBy: currentUser.uid,
-          profile: memberProfile
-        }),
-        { merge: true }
-      );
-
-      if (!alreadyMember) {
-        transaction.update(projectRef, {
-          memberIds: arrayUnion(String(userId)),
-          memberEmails: nextMemberEmails,
-          members: nextMembers,
-          memberCount: nextMembers.length,
-          updatedAt: serverTimestamp()
-        });
-      } else {
-        transaction.update(projectRef, {
-          memberEmails: nextMemberEmails,
-          members: nextMembers,
-          memberCount: nextMembers.length,
-          updatedAt: serverTimestamp()
-        });
-      }
+      const membership = {
+        projectId: String(projectId),
+        userId: String(userId),
+        role: safeRole(role),
+        joinedAt: serverTimestamp(),
+        addedBy: currentUser.uid
+      };
+      transaction.set(memberRef, membership);
+      return { id: memberRef.id, ...membership };
     });
-
-    return { id: String(userId), projectId: String(projectId), role };
   }
 
-  async createMember(member = {}) {
-    if (member.email) {
-      return this.addProjectMemberByEmail(member.projectId, member.email, member.role, member);
-    }
-
-    return this.addProjectMemberByUid(member.projectId, member.userId || member.uid, member.role, member);
+  async getProjectMember(projectId, userId) {
+    if (!projectId || !userId) return null;
+    const snapshot = await getDoc(
+      doc(db, COLLECTIONS.projectMembers, memberDocumentId(projectId, userId))
+    );
+    return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
   }
 
   async getMembersByProject(projectId) {
-    if (!projectId) return [];
-    const snap = await getDocs(collection(db, COLLECTIONS.projects, String(projectId), SUBCOLLECTIONS.members));
-    const rawMembers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    const members = await Promise.all(
-      rawMembers.map(async (member) => {
-        const user = member.userId ? await this.getUser(member.userId).catch(() => null) : null;
-        const profile = user?.profile || {};
-        return normalizeProjectMember({
-          ...member,
-          mainRole: member.mainRole || profile.mainTasks,
-          strengths: normalizeStrengths(member.strengths).length ? member.strengths : profile.strengths,
-          skillLevel: member.skillLevel || profile.skillLevel
-        });
-      })
+    requireSignedIn();
+    const snapshot = await getDocs(
+      query(
+        collection(db, COLLECTIONS.projectMembers),
+        where('projectId', '==', String(projectId))
+      )
     );
-
-    if (members.length) {
-      return members.sort((a, b) => toDateMillis(a.joinedAt) - toDateMillis(b.joinedAt));
-    }
-
-    const project = await this.getProject(projectId);
-    return (Array.isArray(project?.members) ? project.members : [])
-      .map(normalizeProjectMember)
-      .sort((a, b) => toDateMillis(a.joinedAt) - toDateMillis(b.joinedAt));
+    return this._joinMemberProfiles(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
   }
 
-  subscribeProjectMembers(projectId, cb, onError) {
-    if (!projectId) throw new Error('subscribeProjectMembers: missing projectId');
-    const memberCol = collection(db, COLLECTIONS.projects, String(projectId), SUBCOLLECTIONS.members);
+  async _joinMemberProfiles(memberships) {
+    return Promise.all(
+      memberships.map(async (membership) => {
+        const profile = await this.getUser(membership.userId);
+        return {
+          ...membership,
+          displayName: profile?.displayName || profile?.email || membership.userId,
+          email: profile?.email || '',
+          avatar: profile?.avatar || null,
+          skills: normalizeSkills(profile?.skills),
+          profile
+        };
+      })
+    );
+  }
 
+  subscribeProjectMembers(projectId, callback, onError) {
+    requireSignedIn();
+    let revision = 0;
     return onSnapshot(
-      memberCol,
-      async (snap) => {
+      query(
+        collection(db, COLLECTIONS.projectMembers),
+        where('projectId', '==', String(projectId))
+      ),
+      async (snapshot) => {
+        const currentRevision = ++revision;
         try {
-          const rawMembers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          const data = await Promise.all(
-            rawMembers.map(async (member) => {
-              const user = member.userId ? await this.getUser(member.userId).catch(() => null) : null;
-              const profile = user?.profile || {};
-              return normalizeProjectMember({
-                ...member,
-                mainRole: member.mainRole || profile.mainTasks,
-                strengths: normalizeStrengths(member.strengths).length ? member.strengths : profile.strengths,
-                skillLevel: member.skillLevel || profile.skillLevel
-              });
-            })
+          const members = await this._joinMemberProfiles(
+            snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
           );
-          cb(data.sort((a, b) => toDateMillis(a.joinedAt) - toDateMillis(b.joinedAt)));
+          if (currentRevision === revision) callback(members);
         } catch (error) {
-          if (onError) onError(error);
-          else console.error('subscribeProjectMembers hydrate error:', error);
+          onError?.(error);
         }
       },
-      (error) => {
-        if (onError) onError(error);
-        else console.error('subscribeProjectMembers error:', error);
-      }
+      onError
     );
   }
 
   async updateMember(projectId, userId, patch = {}) {
-    const currentUser = requireSignedIn();
-    if (!projectId || !userId) throw new Error('updateMember: missing projectId/userId');
-    const sanitized = { ...patch };
-    delete sanitized.userId;
-    delete sanitized.projectId;
-    delete sanitized.joinedAt;
-
-    const projectRef = doc(db, COLLECTIONS.projects, String(projectId));
-    const memberRef = doc(projectRef, SUBCOLLECTIONS.members, String(userId));
-
-    await runTransaction(db, async (transaction) => {
-      const projectSnap = await transaction.get(projectRef);
-      if (!projectSnap.exists()) throw new Error('PROJECT_NOT_FOUND');
-
-      const project = projectSnap.data();
-      if (project.ownerId !== currentUser.uid) {
-        throw new Error('ONLY_OWNER_CAN_UPDATE_MEMBER_PROFILE');
-      }
-
-      const memberSnap = await transaction.get(memberRef);
-      if (!memberSnap.exists()) throw new Error('MEMBER_NOT_FOUND');
-
-      const currentMember = normalizeProjectMember({ id: userId, ...memberSnap.data() });
-      const updatedMember = normalizeProjectMember({
-        ...currentMember,
-        ...sanitized,
-        userId: currentMember.userId || String(userId),
-        email: sanitized.email || currentMember.email,
-        joinedAt: currentMember.joinedAt
-      });
-      const members = Array.isArray(project.members) ? project.members.map(normalizeProjectMember) : [];
-      const sourceMembers = members.length ? members : [currentMember];
-      let didUpdateMember = false;
-      const nextMembers = sourceMembers.map((member) => {
-        const shouldUpdate = member.userId === String(userId) || member.email === updatedMember.email;
-        if (shouldUpdate) didUpdateMember = true;
-        return shouldUpdate ? updatedMember : member;
-      });
-
-      if (!didUpdateMember) nextMembers.push(updatedMember);
-
-      transaction.update(memberRef, {
-        mainRole: updatedMember.mainRole,
-        strengths: updatedMember.strengths,
-        skillLevel: updatedMember.skillLevel,
-        updatedAt: serverTimestamp()
-      });
-
-      transaction.update(projectRef, {
-        members: nextMembers,
-        memberEmails: uniqueStrings(nextMembers.map((member) => member.email)),
-        memberCount: nextMembers.length,
-        updatedAt: serverTimestamp()
-      });
-    });
+    if (!(await this.canManageProject(projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
+    await updateDoc(
+      doc(db, COLLECTIONS.projectMembers, memberDocumentId(projectId, userId)),
+      { role: safeRole(patch.role) }
+    );
   }
 
   async removeProjectMember(projectId, userId) {
     const currentUser = requireSignedIn();
-    if (!projectId || !userId) throw new Error('removeProjectMember: missing projectId/userId');
-
     const projectRef = doc(db, COLLECTIONS.projects, String(projectId));
-    const memberRef = doc(projectRef, SUBCOLLECTIONS.members, String(userId));
+    const currentProfileRef = doc(db, COLLECTIONS.users, currentUser.uid);
+    const managerRef = doc(db, COLLECTIONS.projectMembers, memberDocumentId(projectId, currentUser.uid));
+    const targetRef = doc(db, COLLECTIONS.projectMembers, memberDocumentId(projectId, userId));
 
     await runTransaction(db, async (transaction) => {
-      const projectSnap = await transaction.get(projectRef);
-      if (!projectSnap.exists()) throw new Error('PROJECT_NOT_FOUND');
-
-      const project = projectSnap.data();
-      if (project.ownerId !== currentUser.uid) {
-        throw new Error('ONLY_OWNER_CAN_REMOVE_MEMBERS');
+      const [projectSnapshot, currentProfileSnapshot, managerSnapshot, targetSnapshot] = await Promise.all([
+        transaction.get(projectRef),
+        transaction.get(currentProfileRef),
+        transaction.get(managerRef),
+        transaction.get(targetRef)
+      ]);
+      if (!projectSnapshot.exists() || !targetSnapshot.exists()) throw new Error('MEMBER_NOT_FOUND');
+      if (projectSnapshot.data().ownerId === String(userId)) throw new Error('Không thể xóa chủ dự án.');
+      if (
+        !managerFromSnapshots(
+          currentUser,
+          projectSnapshot.data(),
+          currentProfileSnapshot.data(),
+          managerSnapshot.exists() ? managerSnapshot.data() : null
+        )
+      ) {
+        throw new Error('PROJECT_MANAGER_REQUIRED');
       }
-
-      if (project.ownerId === String(userId)) {
-        throw new Error('OWNER_CANNOT_BE_REMOVED');
-      }
-
-      const members = Array.isArray(project.members) ? project.members.map(normalizeProjectMember) : [];
-      const targetMember = members.find((member) => member.userId === String(userId));
-      const nextMembers = members.filter((member) => member.userId !== String(userId));
-
-      transaction.update(projectRef, {
-        memberIds: arrayRemove(String(userId)),
-        memberEmails: uniqueStrings(
-          nextMembers
-            .map((member) => member.email)
-            .filter((email) => email !== targetMember?.email)
-        ),
-        members: nextMembers,
-        memberCount: nextMembers.length,
-        updatedAt: serverTimestamp()
-      });
-      transaction.delete(memberRef);
+      transaction.delete(targetRef);
     });
   }
 
-  async deleteMember(projectId, userId) {
-    return this.removeProjectMember(projectId, userId);
-  }
-
-  async createTask(task = {}) {
+  async createTask(taskData = {}) {
     const currentUser = requireSignedIn();
-    if (!task.projectId) throw new Error('createTask: missing projectId');
+    const projectId = String(taskData.projectId || '');
+    if (!projectId || !(await this.canManageProject(projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
+    const title = String(taskData.title || taskData.name || '').trim();
+    if (!title) throw new Error('Vui lòng nhập tiêu đề công việc.');
 
-    const projectId = String(task.projectId);
-    const taskRef = task.id
-      ? doc(db, COLLECTIONS.projects, projectId, SUBCOLLECTIONS.tasks, String(task.id))
-      : doc(collection(db, COLLECTIONS.projects, projectId, SUBCOLLECTIONS.tasks));
-    const keywords = Array.isArray(task.keywords)
-      ? task.keywords
-      : String(task.keywords || '')
-          .split(',')
-          .map((value) => value.trim())
-          .filter(Boolean);
-    const tags = Array.isArray(task.tags)
-      ? task.tags
-      : String(task.tags || '')
-          .split(',')
-          .map((value) => value.trim())
-          .filter(Boolean);
-
-    const payload = {
+    const taskRef = doc(collection(db, COLLECTIONS.tasks));
+    const task = {
       projectId,
-      title: task.title || task.name || '',
-      name: task.name || task.title || '',
-      description: task.description || '',
-      priority: task.priority || 'Trung Binh',
-      skill: task.skill || '',
-      requiredSkills: Array.isArray(task.requiredSkills) ? task.requiredSkills : uniqueStrings([task.skill]),
-      keywords: keywords.length ? uniqueStrings(keywords) : taskKeywords(task),
-      tags: tags.length ? uniqueStrings(tags) : taskKeywords(task),
-      assignee: normalizeEmail(task.assignee || task.assignedTo),
-      assignedTo: normalizeEmail(task.assignee || task.assignedTo) || null,
-      status: task.status || 'To-Do',
+      title: title.slice(0, 200),
+      description: String(taskData.description || '').trim().slice(0, 5000),
+      priority: ['low', 'medium', 'high', 'urgent'].includes(taskData.priority)
+        ? taskData.priority
+        : 'medium',
+      deadline: taskData.deadline || null,
+      estimatedHours: Math.max(0, Math.min(1000, Number(taskData.estimatedHours) || 0)),
+      workloadWeight: Math.max(0, Math.min(100, Number(taskData.workloadWeight) || 0)),
+      status: 'pending_approval',
+      assignedTo: null,
+      assignmentMethod: 'ai_pending',
+      requiredSkills: [],
+      aiSuggestions: [],
+      aiSuggestionUserIds: [],
+      aiAnalysisStatus: 'processing',
+      noEligibleCandidateReason: null,
+      approvedBy: null,
+      approvedAt: null,
+      overriddenBy: null,
+      overriddenAt: null,
+      overrideReason: null,
+      assignmentDecisionId: null,
       createdBy: currentUser.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     };
-
-    await setDoc(taskRef, payload, { merge: false });
-    return { id: taskRef.id, ...payload };
+    await setDoc(taskRef, task);
+    return { id: taskRef.id, ...task };
   }
 
-  async autoAssignTasks(projectId) {
-    if (!projectId) throw new Error('autoAssignTasks: missing projectId');
-
-    const [members, tasks] = await Promise.all([
-      this.getMembersByProject(projectId),
-      this.getTasks({ projectId })
-    ]);
-
-    const eligibleMembers = members.filter((member) => member.email);
-    if (!eligibleMembers.length) {
-      return { assignedCount: 0, skippedCount: tasks.length, assignments: [] };
-    }
-
-    const activeCounts = new Map();
-    tasks.forEach((task) => {
-      const email = assigneeEmail(task);
-      if (!email || task.status === 'Done') return;
-      activeCounts.set(email, (activeCounts.get(email) || 0) + 1);
+  async updateTaskAIAnalysis(taskId, { requiredSkills = [], aiSuggestions = [], noEligibleCandidateReason = null } = {}) {
+    const task = await this.getTask(taskId);
+    if (!task || !(await this.canManageProject(task.projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
+    const suggestions = aiSuggestions.slice(0, 3).map(cleanSuggestion);
+    await updateDoc(doc(db, COLLECTIONS.tasks, String(taskId)), {
+      requiredSkills: requiredSkills.slice(0, 8),
+      aiSuggestions: suggestions,
+      aiSuggestionUserIds: suggestions.map((suggestion) => suggestion.userId),
+      aiAnalysisStatus: 'completed',
+      noEligibleCandidateReason: suggestions.length ? null : String(noEligibleCandidateReason || '').slice(0, 1000),
+      updatedAt: serverTimestamp()
     });
-
-    const batch = writeBatch(db);
-    const assignments = [];
-    let skippedCount = 0;
-
-    tasks.filter(isTaskUnassigned).forEach((task) => {
-      const match = pickBestMemberForTask(task, eligibleMembers, activeCounts);
-
-      if (!match) {
-        skippedCount += 1;
-        return;
-      }
-
-      const assignedEmail = match.member.email;
-      activeCounts.set(assignedEmail, (activeCounts.get(assignedEmail) || 0) + 1);
-
-      // The assignment is rule-based: task title/keywords/tags are matched
-      // against member strengths first, then role and skill level are used as
-      // tie-breakers. This keeps the decision explainable without an AI API.
-      batch.update(doc(db, COLLECTIONS.projects, String(projectId), SUBCOLLECTIONS.tasks, task.id), {
-        assignee: assignedEmail,
-        assignedTo: assignedEmail,
-        assignedToUid: match.member.userId || null,
-        autoAssigned: true,
-        autoAssignScore: match.score,
-        status: task.status === 'Done' ? 'Done' : 'In Progress',
-        updatedAt: serverTimestamp()
-      });
-
-      assignments.push({
-        taskId: task.id,
-        taskTitle: task.title || task.name || '',
-        assignee: assignedEmail,
-        score: match.score
-      });
-    });
-
-    if (assignments.length) await batch.commit();
-
-    return {
-      assignedCount: assignments.length,
-      skippedCount,
-      assignments
-    };
+    return this.getTask(taskId);
   }
 
-  async getTasks({ projectId } = {}) {
-    if (projectId) {
-      const snap = await getDocs(collection(db, COLLECTIONS.projects, String(projectId), SUBCOLLECTIONS.tasks));
-      return sortByCreatedAtDesc(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    }
-
-    const projects = await this.getProjects();
-    const taskGroups = await Promise.all(projects.map((project) => this.getTasks({ projectId: project.id })));
-    return sortByCreatedAtDesc(taskGroups.flat());
-  }
-
-  subscribeTasks(cb, { projectId } = {}, onError) {
-    if (!projectId) {
-      let active = true;
-      this.getTasks()
-        .then((tasks) => {
-          if (active) cb(tasks);
-        })
-        .catch((error) => {
-          if (onError) onError(error);
-          else console.error('subscribeTasks error:', error);
-        });
-      return () => {
-        active = false;
-      };
-    }
-
-    return onSnapshot(
-      collection(db, COLLECTIONS.projects, String(projectId), SUBCOLLECTIONS.tasks),
-      (snap) => {
-        cb(sortByCreatedAtDesc(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
-      },
-      (error) => {
-        if (onError) onError(error);
-        else console.error('subscribeTasks error:', error);
-      }
-    );
-  }
-
-  async updateTask(projectIdOrTaskId, taskIdOrPatch, maybePatch) {
-    const projectId = maybePatch ? projectIdOrTaskId : taskIdOrPatch?.projectId;
-    const taskId = maybePatch ? taskIdOrPatch : projectIdOrTaskId;
-    const patch = maybePatch || taskIdOrPatch || {};
-
-    if (!projectId || !taskId) throw new Error('updateTask: missing projectId/taskId');
-    const sanitized = { ...patch };
-    delete sanitized.id;
-    delete sanitized.projectId;
-    delete sanitized.createdAt;
-    delete sanitized.createdBy;
-
-    await updateDoc(doc(db, COLLECTIONS.projects, String(projectId), SUBCOLLECTIONS.tasks, String(taskId)), {
-      ...sanitized,
+  async markTaskAIAnalysisFailed(taskId, reason) {
+    const task = await this.getTask(taskId);
+    if (!task || !(await this.canManageProject(task.projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
+    await updateDoc(doc(db, COLLECTIONS.tasks, String(taskId)), {
+      aiAnalysisStatus: 'failed',
+      noEligibleCandidateReason: String(reason || 'AI analysis failed; task was preserved.').slice(0, 1000),
       updatedAt: serverTimestamp()
     });
   }
 
-  async deleteTask(projectIdOrTaskId, maybeTaskId) {
-    const projectId = maybeTaskId ? projectIdOrTaskId : null;
-    const taskId = maybeTaskId || projectIdOrTaskId;
+  async getTask(taskId) {
+    if (!taskId) return null;
+    const snapshot = await getDoc(doc(db, COLLECTIONS.tasks, String(taskId)));
+    return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
+  }
 
-    if (!projectId || !taskId) {
-      throw new Error('deleteTask now requires projectId and taskId.');
+  async getTasks({ projectId } = {}) {
+    requireSignedIn();
+    if (!projectId) {
+      const projects = await this.getProjects();
+      const groups = await Promise.all(projects.map((project) => this.getTasks({ projectId: project.id })));
+      return sortNewest(groups.flat());
     }
+    const snapshot = await getDocs(
+      query(collection(db, COLLECTIONS.tasks), where('projectId', '==', String(projectId)))
+    );
+    return sortNewest(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+  }
 
-    await deleteDoc(doc(db, COLLECTIONS.projects, String(projectId), SUBCOLLECTIONS.tasks, String(taskId)));
+  subscribeTasks(callback, { projectId } = {}, onError) {
+    requireSignedIn();
+    if (!projectId) throw new Error('subscribeTasks requires projectId');
+    return onSnapshot(
+      query(collection(db, COLLECTIONS.tasks), where('projectId', '==', String(projectId))),
+      (snapshot) => callback(sortNewest(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })))),
+      onError
+    );
+  }
+
+  async updateTask(taskIdOrProjectId, patchOrTaskId, maybePatch) {
+    const taskId = maybePatch ? patchOrTaskId : taskIdOrProjectId;
+    const patch = maybePatch || patchOrTaskId || {};
+    const task = await this.getTask(taskId);
+    if (!task) throw new Error('TASK_NOT_FOUND');
+    const currentUser = requireSignedIn();
+    const manager = await this.canManageProject(task.projectId);
+    if (!manager && task.assignedTo !== currentUser.uid) throw new Error('TASK_UPDATE_FORBIDDEN');
+
+    const status = String(patch.status || '');
+    if (!TASK_STATUSES.has(status) || status === 'pending_approval' || status === 'assigned') {
+      throw new Error('INVALID_TASK_STATUS');
+    }
+    await updateDoc(doc(db, COLLECTIONS.tasks, task.id), {
+      status,
+      updatedAt: serverTimestamp()
+    });
+  }
+
+  async approveTask(taskId, selectedUserId) {
+    return this._decideAssignment(taskId, selectedUserId, {
+      decision: 'approved_ai',
+      assignmentMethod: 'ai_approved',
+      reason: null
+    });
+  }
+
+  async overrideTask(taskId, selectedUserId, reason) {
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) throw new Error('Vui lòng nhập lý do Override.');
+    return this._decideAssignment(taskId, selectedUserId, {
+      decision: 'overridden_by_leader',
+      assignmentMethod: 'leader_override',
+      reason: cleanReason.slice(0, 1000)
+    });
+  }
+
+  async _decideAssignment(taskId, selectedUserId, decisionData) {
+    const currentUser = requireSignedIn();
+    const taskRef = doc(db, COLLECTIONS.tasks, String(taskId));
+    const currentProfileRef = doc(db, COLLECTIONS.users, currentUser.uid);
+    const selectedProfileRef = doc(db, COLLECTIONS.users, String(selectedUserId));
+    const decisionRef = doc(collection(db, COLLECTIONS.assignmentDecisions));
+
+    return runTransaction(db, async (transaction) => {
+      const taskSnapshot = await transaction.get(taskRef);
+      if (!taskSnapshot.exists()) throw new Error('TASK_NOT_FOUND');
+      const task = taskSnapshot.data();
+      const projectRef = doc(db, COLLECTIONS.projects, task.projectId);
+      const managerRef = doc(
+        db,
+        COLLECTIONS.projectMembers,
+        memberDocumentId(task.projectId, currentUser.uid)
+      );
+      const selectedMemberRef = doc(
+        db,
+        COLLECTIONS.projectMembers,
+        memberDocumentId(task.projectId, selectedUserId)
+      );
+
+      const [projectSnapshot, currentProfileSnapshot, managerSnapshot, selectedProfileSnapshot, selectedMemberSnapshot] =
+        await Promise.all([
+          transaction.get(projectRef),
+          transaction.get(currentProfileRef),
+          transaction.get(managerRef),
+          transaction.get(selectedProfileRef),
+          transaction.get(selectedMemberRef)
+        ]);
+
+      if (task.status !== 'pending_approval' || task.assignedTo !== null) {
+        throw new Error('Task đã được một Leader khác xử lý.');
+      }
+      if (
+        !managerFromSnapshots(
+          currentUser,
+          projectSnapshot.data(),
+          currentProfileSnapshot.data(),
+          managerSnapshot.exists() ? managerSnapshot.data() : null
+        )
+      ) {
+        throw new Error('Chỉ Leader, chủ dự án hoặc Admin mới có thể duyệt.');
+      }
+      if (!selectedMemberSnapshot.exists()) throw new Error('Người được chọn không thuộc dự án.');
+      if (!selectedProfileSnapshot.exists() || !hasValidSkills(selectedProfileSnapshot.data())) {
+        throw new Error(MEMBER_SKILLS_REQUIRED_MESSAGE);
+      }
+      if (
+        decisionData.decision === 'approved_ai' &&
+        !(task.aiSuggestionUserIds || []).includes(String(selectedUserId))
+      ) {
+        throw new Error('Ứng viên này không nằm trong đề xuất AI ban đầu.');
+      }
+
+      const approvalPatch = {
+        assignedTo: String(selectedUserId),
+        status: 'assigned',
+        assignmentMethod: decisionData.assignmentMethod,
+        assignmentDecisionId: decisionRef.id,
+        updatedAt: serverTimestamp()
+      };
+      if (decisionData.decision === 'approved_ai') {
+        Object.assign(approvalPatch, {
+          approvedBy: currentUser.uid,
+          approvedAt: serverTimestamp()
+        });
+      } else {
+        Object.assign(approvalPatch, {
+          overriddenBy: currentUser.uid,
+          overriddenAt: serverTimestamp(),
+          overrideReason: decisionData.reason
+        });
+      }
+
+      transaction.update(taskRef, approvalPatch);
+      transaction.set(decisionRef, {
+        taskId: String(taskId),
+        projectId: task.projectId,
+        originalSuggestions: Array.isArray(task.aiSuggestions) ? task.aiSuggestions : [],
+        selectedUserId: String(selectedUserId),
+        decision: decisionData.decision,
+        leaderId: currentUser.uid,
+        reason: decisionData.reason,
+        createdAt: serverTimestamp()
+      });
+
+      return { taskId: String(taskId), decisionId: decisionRef.id, ...approvalPatch };
+    });
+  }
+
+  async deleteTask(projectIdOrTaskId, maybeTaskId) {
+    const taskId = maybeTaskId || projectIdOrTaskId;
+    const task = await this.getTask(taskId);
+    if (!task || !(await this.canManageProject(task.projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
+    await deleteDoc(doc(db, COLLECTIONS.tasks, String(taskId)));
+  }
+
+  async getAssignmentDecisions(taskId) {
+    requireSignedIn();
+    const task = await this.getTask(taskId);
+    if (!task) return [];
+    const snapshot = await getDocs(
+      query(
+        collection(db, COLLECTIONS.assignmentDecisions),
+        where('projectId', '==', task.projectId),
+        where('taskId', '==', String(taskId))
+      )
+    );
+    return sortNewest(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
   }
 }
+
+export { memberDocumentId };

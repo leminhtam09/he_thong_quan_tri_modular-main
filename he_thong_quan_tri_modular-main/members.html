@@ -1,96 +1,24 @@
 <!DOCTYPE html>
 <html lang="vi" class="h-full bg-slate-950 text-slate-100">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Registered Personnel - AI PM</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nhân sự - AI PM</title>
+  <link rel="stylesheet" href="css/tailwind.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
 </head>
-
 <body class="h-full flex flex-col overflow-hidden">
-    <header id="shared-header"></header>
-    <div class="flex flex-1 overflow-hidden">
-        <aside id="shared-sidebar"></aside>
-        <main class="flex-1 overflow-y-auto bg-slate-950 p-8 space-y-8">
-            <div class="flex items-center justify-between gap-6">
-                <div>
-                    <h2 class="text-2xl font-extrabold tracking-tight">Registered Personnel</h2>
-                    <p class="text-slate-400 text-sm">Personnel are derived only from Firebase Auth accounts that have signed in.</p>
-                </div>
-                <div id="members-summary" class="text-right text-sm text-slate-400"></div>
-            </div>
-
-            <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse">
-                        <thead>
-                            <tr class="border-b border-slate-800 text-xs font-bold text-slate-400 uppercase tracking-wider bg-slate-900/50">
-                                <th class="p-4 pl-6">Gmail</th>
-                                <th class="p-4">Diem manh</th>
-                                <th class="p-4">Trinh do</th>
-                                <th class="p-4">Nhiem vu</th>
-                                <th class="p-4 pr-6 text-right">Profile</th>
-                            </tr>
-                        </thead>
-                        <tbody id="registered-users-table" class="divide-y divide-slate-800">
-                            <tr>
-                                <td colspan="5" class="p-6 text-center text-slate-400">Dang tai danh sach tai khoan...</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-        </main>
-    </div>
-
-    <div id="modal-user-profile" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 hidden">
-        <div class="bg-slate-900 border border-slate-800 w-full max-w-lg p-6 rounded-2xl space-y-6">
-            <div class="flex items-start justify-between gap-4">
-                <div>
-                    <h3 class="text-lg font-bold">Update Profile</h3>
-                    <p id="profile-modal-email" class="text-xs text-slate-400 mt-1"></p>
-                </div>
-                <button id="btn-close-profile-modal" type="button" class="text-slate-400 hover:text-white">
-                    <i class="fa-solid fa-xmark text-lg"></i>
-                </button>
-            </div>
-
-            <form id="form-user-profile" class="space-y-4">
-                <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Diem manh / Strengths</label>
-                    <input id="profile-strengths" type="text" placeholder="React, Problem Solving, UI/UX" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
-                    <p class="text-[11px] text-slate-500 mt-1">Separate values with commas. Maximum 20 tags, 40 characters each.</p>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Trinh do / Skill Level</label>
-                    <select id="profile-skill-level" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
-                        <option value="Junior">Junior</option>
-                        <option value="Mid">Mid</option>
-                        <option value="Senior">Senior</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1.5">Nhiem vu / Main Tasks</label>
-                    <textarea id="profile-main-tasks" rows="4" placeholder="Current role, duties, or ownership areas" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"></textarea>
-                    <p class="text-[11px] text-slate-500 mt-1">Maximum 500 characters.</p>
-                </div>
-
-                <p id="profile-form-error" class="hidden text-sm text-rose-300 font-semibold"></p>
-
-                <div class="flex gap-4 pt-2">
-                    <button type="button" id="btn-cancel-profile-modal" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2.5 px-4 rounded-xl text-sm font-bold transition-all">Cancel</button>
-                    <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-500 py-2.5 px-4 rounded-xl text-sm font-bold text-white transition-all">Save Profile</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <script src="js/components.js"></script>
-    <script type="module" src="js/pages/membersPage.js"></script>
+  <header id="shared-header"></header>
+  <div class="flex flex-1 overflow-hidden"><aside id="shared-sidebar"></aside>
+    <main class="flex-1 overflow-y-auto bg-slate-950 p-8 space-y-8">
+      <div class="flex items-center justify-between gap-4"><div><h1 class="text-2xl font-extrabold">Nhân sự đã đăng ký</h1><p class="text-slate-400 text-sm">Kỹ năng lấy từ hồ sơ chuẩn hóa, không nhập text tự do.</p></div><div id="members-summary" class="text-sm text-slate-400"></div></div>
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-x-auto">
+        <table class="w-full text-left"><thead><tr class="border-b border-slate-800 text-xs uppercase text-slate-400"><th class="p-4 pl-6">Thành viên</th><th class="p-4">Vai trò hệ thống</th><th class="p-4">Skill Matrix</th><th class="p-4 pr-6 text-right">Hồ sơ</th></tr></thead><tbody id="registered-users-table"></tbody></table>
+      </section>
+    </main>
+  </div>
+  <script src="js/components.js"></script>
+  <script type="module" src="js/pages/membersPage.js"></script>
 </body>
 </html>

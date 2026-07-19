@@ -1,31 +1,50 @@
-# TODO
+1. Luồng Xác thực (Authentication Flow)
 
-## Firestore schema + migrate + error handling (projects)
+Plaintext
+[Người dùng] -> Nhập thông tin tại (auth.html / Authpage.jsx)
+   |
+   v
+[firebase.js] -> Gửi request tạo User/Login lên Firebase Authentication
+   |
+   v
+[Firebase Auth] -> Trả về Token (Credential) & Lưu trạng thái (Local/Session Storage)
+   |
+   v
+[authGuard.js] -> Lắng nghe trạng thái (onAuthStateChanged). 
+                  - Nếu chưa log in: Đá về auth.html
+                  - Nếu đã log in: Cho phép truy cập index.html, analytics.html
 
-### Step 1: Update plan confirmation
-- [x] Read current FirestoreService schema and UI expectations
-- [x] Confirm storing `projectMembers` via collection `projectMembers` (not array in projects doc)
+2. Luồng Xử lý Dữ liệu (Database Flow)
 
-### Step 2: Implement schema write sync
-- [ ] Modify `js/js/FirestoreService.js#createProject()` to write: `code`, `name`, `isSecret`, `allowedManagers`, `createdAt` (and keep existing `title/description/ownerId/status`)
+Plaintext
+[Giao diện index.html/analytics.html] -> User thao tác (thêm/sửa/xóa)
+   |
+   v
+[components.js] -> Lắng nghe sự kiện (onClick, onSubmit...)
+   |
+   v
+[FirestoreService.js] HOẶC [database.js] -> Đóng gói dữ liệu thành JSON
+   |
+   v
+[Firebase Cloud Firestore / Realtime DB] -> Kiểm tra quyền qua (firestore.rules / database.rules.json)
+   |
+   v
+[Cơ sở dữ liệu] -> Cập nhật dữ liệu thành công -> Trả về callback/Promise
+   |
+   v
+[Giao diện] -> Render lại UI (Hiển thị dữ liệu mới)
 
-### Step 3: Implement migration localStorage -> Firestore
-- [ ] Add migration in `projects.html` (or in FirestoreService) to push existing `task_ai_db.projects` + `task_ai_db.members` + `task_ai_db.tasks` + `projectMembers` relation into Firestore collections.
-- [ ] Ensure id strategy: use local `projects.id` if compatible; otherwise map `code`->stable id or add `code` field and upsert by `code`.
+3. Luồng Xử lý AI (AI Engine Flow)
 
-### Step 4: Update UI mapping
-- [ ] Adjust `projects.html` payload mapping to `createProject()` new/updated schema.
-- [ ] Adjust `renderProjects()` to use correct fields (fallback `name/title`, `code/title`, `isSecret false` if missing).
-
-### Step 5: Add try/catch around Firestore querying
-- [ ] Wrap `renderProjects()` Firestore calls with try/catch and `console.error`.
-- [ ] Provide UI fallback when query/rules fail.
-
-### Step 6: Members modal sync
-- [ ] Ensure “Quản lý thành viên” reads/writes via collection `projectMembers` (using existing `FirestoreService.subscribeProjectMembers/createMember/updateMember`) OR keep local UI but sync on save.
-
-### Step 7: Testing
-- [ ] Create a new secret project and verify: Firestore doc contains required fields; member access uses `allowedManagers`.
-- [ ] Test migrate: existing `task_ai_db` data appears after refresh.
-- [ ] Confirm no unhandled promise errors when `orderBy(createdAt)` fails.
+Plaintext
+[Người dùng] -> Đặt câu hỏi / Yêu cầu phân tích tại giao diện
+   |
+   v
+[ai-engine.js] -> Lấy ngữ cảnh hiện tại (context từ DB hoặc UI)
+   |
+   v
+[API bên thứ 3 (OpenAI/Gemini...)] -> Gửi prompt & Nhận kết quả
+   |
+   v
+[Giao diện] -> Trả lời người dùng hoặc tự động vẽ biểu đồ (analytics.html)
 

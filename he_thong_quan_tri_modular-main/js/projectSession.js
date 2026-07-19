@@ -1,29 +1,15 @@
-const KEY = 'ai_pm_activeProject';
+const KEY = 'ai_pm_active_project_id';
 
-export function setActiveProject({ projectId, projectName } = {}) {
-  if (!projectId) throw new Error('setActiveProject: missing projectId');
-  sessionStorage.setItem(
-    KEY,
-    JSON.stringify({ projectId: String(projectId), projectName: projectName ? String(projectName) : '' })
-  );
+export function setActiveProject(projectOrId) {
+  const projectId = typeof projectOrId === 'string' ? projectOrId : projectOrId?.id;
+  if (projectId) sessionStorage.setItem(KEY, String(projectId));
 }
 
 export function getActiveProject() {
-  const raw = sessionStorage.getItem(KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    if (!parsed?.projectId) return null;
-    return {
-      projectId: String(parsed.projectId),
-      projectName: parsed.projectName ? String(parsed.projectName) : ''
-    };
-  } catch {
-    return null;
-  }
+  const projectId = sessionStorage.getItem(KEY);
+  return projectId ? { projectId } : null;
 }
 
 export function clearActiveProject() {
   sessionStorage.removeItem(KEY);
 }
-

@@ -1,59 +1,215 @@
-export function runAIForTaskWithMembers({ task, members, users }) {
-  const currentLogs = [];
+import {
+  SKILL_CATALOG,
+  SKILL_LEVEL_SCORES,
+  getCatalogSkill,
+  normalizeSkills
+} from '../../skillCatalog.js';
 
-  const requiredSkill = String(task?.requiredSkills?.[0] ?? task?.requiredSkill ?? task?.skill ?? '').toLowerCase();
-  const allowedMemberIds = new Set(Array.isArray(members) ? members.map(m => m.userId) : []);
+const SKILL_RULES = Object.freeze({
+  javascript: ['javascript', 'js', 'ecmascript', 'frontend', 'web'],
+  react: ['react', 'reactjs', 'jsx', 'component', 'hook', 'redux'],
+  nodejs: ['node', 'nodejs', 'express', 'api', 'backend', 'server'],
+  firebase: ['firebase', 'firestore', 'authentication', 'cloud function', 'security rules'],
+  figma: ['figma', 'prototype', 'wireframe', 'mockup'],
+  uiux: ['ui/ux', 'ui ux', 'user experience', 'giao dien', 'trai nghiem', 'design system'],
+  sql: ['sql', 'database', 'query', 'postgres', 'mysql', 'schema'],
+  testing: ['test', 'testing', 'qa', 'quality assurance', 'unit test', 'integration test', 'e2e']
+});
 
-  currentLogs.push(`[PHÂN TÍCH] Task: "${task?.title || task?.name || ''}" (skill: ${requiredSkill || 'N/A'})`);
+const ACTIVE_STATUSES = new Set([
+  'assigned',
+  'in_progress',
+  'in progress',
+  'pending',
+  'to-do',
+  'todo'
+]);
 
-  const candidateUsers = (Array.isArray(users) ? users : []).filter(u => {
-    const skillOk = requiredSkill
-      ? (u.skills || []).some(s => String(s).toLowerCase() === requiredSkill)
-      : true;
-    const memberOk = allowedMemberIds.has(u.id);
-    return skillOk && memberOk;
-  });
-
-  if (candidateUsers.length === 0) {
-    currentLogs.push(`[CẢNH BÁO] Không tìm thấy ứng viên phù hợp.`);
-    return { top3: [], logs: currentLogs };
-  }
-
-  // workload model: members collection currently does not include maxWorkload in schema.
-  // To keep behavior close to old demo, we derive maxWorkload from user doc if present.
-  // Otherwise default to 5.
-  const memberByUserId = new Map((Array.isArray(members) ? members : []).map(m => [m.userId, m]));
-
-  const scored = candidateUsers.map(u => {
-    const m = memberByUserId.get(u.id) || {};
-    const maxWorkload = Number.isFinite(Number(u.maxWorkload)) ? Number(u.maxWorkload) : Number.isFinite(Number(m.maxWorkload)) ? Number(m.maxWorkload) : 5;
-
-    // Without tasks here, we only compute base score.
-    // Caller can re-score using current tasks if needed; for now follow the requested Top3 UX.
-    const matchSkills = (u.skills || []).filter(s => requiredSkill ? String(s).toLowerCase() === requiredSkill : true);
-    const matchFactor = requiredSkill && matchSkills.length ? 1 : 0.4;
-
-    // fake availability based on role if provided
-    const roleFactor = u.role ? 1 : 0.8;
-
-    const score = matchFactor * roleFactor * 100;
-
-    return { user: u, score, maxWorkload };
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-
-  const top3 = scored.slice(0, 3).map((x, idx) => {
-    currentLogs.push(`[TOP${idx + 1}] ${x.user.name || x.user.email || x.user.id} score=${x.score.toFixed(1)}`);
-    return {
-      userId: x.user.id,
-      name: x.user.name,
-      email: x.user.email,
-      score: x.score
-    };
-  });
-
-  currentLogs.push(`[KẾT LUẬN] Top ${top3.length} gợi ý sẵn sàng cho manager xác nhận.`);
-  return { top3, logs: currentLogs };
+function clamp(value, min = 0, max = 100) {
+  return Math.min(max, Math.max(min, Number(value) || 0));
 }
 
+function searchableText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function requiredLevelFor(text, skillId) {
+  const seniorSignals = ['architecture', 'migration', 'security', 'performance', 'lead', 'kien truc', 'bao mat'];
+  const juniorSignals = ['simple', 'basic', 'small fix', 'minor', 'co ban'];
+  if (seniorSignals.some((signal) => text.includes(signal))) return 'Senior';
+  if (juniorSignals.some((signal) => text.includes(signal))) return 'Junior';
+  if (skillId === 'testing' && text.includes('unit test')) return 'Junior';
+  return 'Middle';
+}
+
+export function analyzeRequiredSkills(task = {}) {
+  const text = searchableText(`${task.title || task.name || ''} ${task.description || ''}`);
+  const matches = [];
+
+  for (const catalogSkill of SKILL_CATALOG) {
+    const aliases = SKILL_RULES[catalogSkill.skillId] || [];
+    const matchedAlias = aliases.find((alias) => text.includes(searchableText(alias)));
+    if (!matchedAlias) continue;
+
+    const minimumLevel = requiredLevelFor(text, catalogSkill.skillId);
+    matches.push({
+      skillId: catalogSkill.skillId,
+      name: catalogSkill.name,
+      minimumLevel,
+      reason: `Nội dung công việc có tín hiệu “${matchedAlias}”, cần ${catalogSkill.name} tối thiểu cấp ${minimumLevel}.`
+    });
+  }
+
+  return matches;
+}
+
+function assignedUserId(task = {}) {
+  return String(task.assignedTo || task.assigneeId || '').trim();
+}
+
+function isActiveTask(task = {}) {
+  return ACTIVE_STATUSES.has(String(task.status || '').trim().toLowerCase());
+}
+
+function workloadFor(userId, tasks = [], now = Date.now()) {
+  const activeTasks = tasks.filter(
+    (task) => assignedUserId(task) === userId && isActiveTask(task)
+  );
+  const estimatedHours = activeTasks.reduce(
+    (total, task) => total + Math.max(0, Number(task.estimatedHours || task.workloadWeight || 0)),
+    0
+  );
+  const deadlines = activeTasks
+    .map((task) => new Date(task.deadline || '').getTime())
+    .filter((value) => Number.isFinite(value) && value >= now)
+    .sort((a, b) => a - b);
+  const nearestDeadline = deadlines[0] || null;
+
+  return {
+    activeTaskCount: activeTasks.length,
+    estimatedHours,
+    nearestDeadline
+  };
+}
+
+function skillEvaluation(profileSkills, requiredSkills) {
+  const normalized = normalizeSkills(profileSkills);
+  const byId = new Map(normalized.map((skill) => [skill.skillId, skill]));
+  const matchedSkills = [];
+  let total = 0;
+  let eligible = requiredSkills.length > 0;
+
+  for (const requirement of requiredSkills) {
+    const memberSkill = byId.get(requirement.skillId);
+    const requiredScore = SKILL_LEVEL_SCORES[requirement.minimumLevel] || 2;
+    const actualScore = memberSkill?.levelScore || 0;
+    if (!memberSkill || actualScore < requiredScore) eligible = false;
+
+    const ratio = actualScore === 0 ? 0 : Math.min(1, actualScore / requiredScore);
+    total += ratio * 100;
+    if (memberSkill) {
+      matchedSkills.push({
+        skillId: memberSkill.skillId,
+        name: memberSkill.name,
+        level: memberSkill.level,
+        minimumLevel: requirement.minimumLevel
+      });
+    }
+  }
+
+  return {
+    eligible,
+    matchedSkills,
+    score: requiredSkills.length ? total / requiredSkills.length : 0
+  };
+}
+
+export function recommendCandidates({ task = {}, members = [], users = [], tasks = [], now = Date.now() }) {
+  const requiredSkills = Array.isArray(task.requiredSkills) ? task.requiredSkills : [];
+  if (!requiredSkills.length) return [];
+
+  const userMap = new Map(
+    users.map((user) => [String(user.uid || user.id || ''), user])
+  );
+  const seenUserIds = new Set();
+  const candidates = [];
+
+  for (const membership of members) {
+    const userId = String(membership.userId || membership.uid || '').trim();
+    if (!userId || seenUserIds.has(userId)) continue;
+    seenUserIds.add(userId);
+
+    const profile = userMap.get(userId) || membership.profile || membership;
+    const skills = normalizeSkills(profile.skills);
+    if (!skills.length) continue;
+
+    const skill = skillEvaluation(skills, requiredSkills);
+    if (!skill.eligible) continue;
+
+    const workload = workloadFor(userId, tasks, now);
+    const hoursRatio = Math.min(1, workload.estimatedHours / 40);
+    const deadlinePressure = workload.nearestDeadline && workload.nearestDeadline - now < 3 * 86400000 ? 15 : 0;
+    const availabilityScore = clamp(100 - workload.activeTaskCount * 12 - hoursRatio * 45 - deadlinePressure);
+    const workloadBalanceScore = clamp(100 - hoursRatio * 100 - workload.activeTaskCount * 5);
+    const finalScore = clamp(
+      skill.score * 0.55 + availabilityScore * 0.25 + workloadBalanceScore * 0.2
+    );
+
+    const reasons = [
+      `Đáp ứng ${skill.matchedSkills.length}/${requiredSkills.length} kỹ năng bắt buộc.`,
+      `Đang xử lý ${workload.activeTaskCount} task, tổng tải ${workload.estimatedHours} giờ.`,
+      `Điểm kỹ năng ${Math.round(skill.score)}, khả dụng ${Math.round(availabilityScore)}, cân bằng tải ${Math.round(workloadBalanceScore)}.`
+    ];
+
+    candidates.push({
+      userId,
+      displayName: profile.displayName || profile.name || profile.email || userId,
+      avatar: profile.avatar || null,
+      matchScore: Math.round(finalScore),
+      matchedSkills: skill.matchedSkills,
+      currentWorkload: {
+        activeTaskCount: workload.activeTaskCount,
+        estimatedHours: workload.estimatedHours
+      },
+      scoreBreakdown: {
+        skillMatchScore: Math.round(skill.score),
+        availabilityScore: Math.round(availabilityScore),
+        workloadBalanceScore: Math.round(workloadBalanceScore)
+      },
+      reasons
+    });
+  }
+
+  return candidates
+    .sort((a, b) => b.matchScore - a.matchScore || a.currentWorkload.estimatedHours - b.currentWorkload.estimatedHours)
+    .slice(0, 3);
+}
+
+export function explainNoEligibleCandidate(requiredSkills = [], members = []) {
+  if (!requiredSkills.length) {
+    return 'Không nhận diện được kỹ năng bắt buộc từ tiêu đề và mô tả. Leader cần bổ sung mô tả chi tiết hơn.';
+  }
+  if (!members.length) return 'Dự án chưa có thành viên để AI đánh giá.';
+  return 'Không có thành viên nào trong dự án đồng thời đáp ứng đủ kỹ năng và trình độ tối thiểu.';
+}
+
+export function normalizeRequiredSkills(requiredSkills = []) {
+  const seen = new Set();
+  return requiredSkills.flatMap((requirement) => {
+    const skill = getCatalogSkill(requirement?.skillId);
+    const minimumLevel = ['Junior', 'Middle', 'Senior'].includes(requirement?.minimumLevel)
+      ? requirement.minimumLevel
+      : null;
+    if (!skill || !minimumLevel || seen.has(skill.skillId)) return [];
+    seen.add(skill.skillId);
+    return [{
+      skillId: skill.skillId,
+      name: skill.name,
+      minimumLevel,
+      reason: String(requirement.reason || '').trim().slice(0, 500)
+    }];
+  });
+}

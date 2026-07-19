@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "tailwind:watch": "tailwindcss -i ./css/tailwind.input.css -o ./css/tailwind.css --watch",
-    "tailwind:build": "tailwindcss -i ./css/tailwind.input.css -o ./css/tailwind.css --minify"
+    "tailwind:build": "tailwindcss -i ./css/tailwind.input.css -o ./css/tailwind.css --minify",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm test && npm run tailwind:build"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.0",
