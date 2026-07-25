@@ -10,6 +10,7 @@ let loginMode = true;
 const form = document.getElementById('auth-form');
 const errorBox = document.getElementById('auth-error');
 
+// renderMode đổi nhãn, field bắt buộc và trạng thái form giữa đăng nhập/đăng ký.
 function renderMode() {
   document.getElementById('display-name-wrap').classList.toggle('hidden', loginMode);
   document.getElementById('display-name').required = !loginMode;
@@ -21,11 +22,13 @@ function renderMode() {
   errorBox.classList.add('hidden');
 }
 
+// Nút toggle chuyển qua lại giữa chế độ login và register.
 document.getElementById('auth-toggle').addEventListener('click', () => {
   loginMode = !loginMode;
   renderMode();
 });
 
+// Submit form gọi Firebase Auth rồi điều hướng theo luồng đăng nhập hoặc onboarding.
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = document.getElementById('auth-submit');
@@ -56,4 +59,5 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
+// Nếu user đã đăng nhập sẵn thì không ở lại trang auth.
 redirectAuthenticated().catch(console.error);

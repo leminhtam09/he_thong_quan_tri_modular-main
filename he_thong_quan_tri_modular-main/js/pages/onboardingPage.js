@@ -4,6 +4,7 @@ import { mountSkillMatrix } from '../skillMatrix.js';
 
 const users = UserService();
 
+// init bắt buộc user khai báo displayName/Skill Matrix lần đầu rồi lưu hồ sơ.
 async function init() {
   const user = await requireAuth({ allowIncompleteOnboarding: true });
   if (!user) return;

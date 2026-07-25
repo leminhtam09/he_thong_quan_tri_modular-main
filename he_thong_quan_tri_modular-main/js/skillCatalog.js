@@ -1,11 +1,14 @@
+// SKILL_LEVELS là danh sách level hợp lệ cho kỹ năng cá nhân.
 export const SKILL_LEVELS = Object.freeze(['Junior', 'Middle', 'Senior']);
 
+// SKILL_LEVEL_SCORES quy đổi level thành điểm để AI so sánh năng lực.
 export const SKILL_LEVEL_SCORES = Object.freeze({
   Junior: 1,
   Middle: 2,
   Senior: 3
 });
 
+// SKILL_CATALOG là danh mục kỹ năng chuẩn mà hồ sơ cá nhân được chọn.
 export const SKILL_CATALOG = Object.freeze([
   { skillId: 'javascript', name: 'JavaScript', category: 'Frontend' },
   { skillId: 'react', name: 'ReactJS', category: 'Frontend' },
@@ -17,12 +20,15 @@ export const SKILL_CATALOG = Object.freeze([
   { skillId: 'testing', name: 'Software Testing', category: 'QA' }
 ]);
 
+// CATALOG_BY_ID giúp tra cứu skill theo id nhanh khi chuẩn hóa dữ liệu.
 const CATALOG_BY_ID = new Map(SKILL_CATALOG.map((skill) => [skill.skillId, skill]));
 
+// getCatalogSkill trả thông tin skill trong catalog, hoặc null nếu id không hợp lệ.
 export function getCatalogSkill(skillId) {
   return CATALOG_BY_ID.get(String(skillId || '').trim().toLowerCase()) || null;
 }
 
+// normalizeSkills làm sạch danh sách skill, bỏ level sai, skill lạ và skill trùng.
 export function normalizeSkills(skills = []) {
   const uniqueSkills = new Map();
 
@@ -42,10 +48,12 @@ export function normalizeSkills(skills = []) {
   return [...uniqueSkills.values()];
 }
 
+// hasValidSkills kiểm tra hồ sơ có ít nhất một kỹ năng hợp lệ.
 export function hasValidSkills(profile) {
   return normalizeSkills(profile?.skills).length > 0;
 }
 
+// hasCompletedProfileOnboarding xác nhận user đã hoàn tất onboarding và có skill hợp lệ.
 export function hasCompletedProfileOnboarding(profile) {
   return Boolean(profile?.onboardingCompleted === true && hasValidSkills(profile));
 }

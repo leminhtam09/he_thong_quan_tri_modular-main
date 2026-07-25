@@ -11,6 +11,8 @@ Only `js/firebase.js` initializes Firebase. Browser storage is not used for busi
 - A user can update only their own profile and cannot change their own system role.
 - A new account must finish onboarding and save at least one catalog skill.
 - A project owner, a project member with role `leader`, or a system `admin` can manage project members and task assignments.
+- `projects/{projectId}.skillMatrix` is stored inline in the project document. Only the owner, project leader, or admin can add, edit, or delete entries; members have read-only access.
+- Project skill entries are independent of the personal skill catalog, use `Junior`, `Middle`, `Intermediate`, or `Senior` for compatibility, and cannot contain duplicate names. These constraints are enforced in the service transaction and the shape/ID constraints are enforced in Firestore Rules.
 - `projectMembers/{projectId}_{userId}` is deterministic, preventing duplicate membership documents.
 - A membership can only be created when `users/{userId}` exists and has a completed skill profile.
 - Project members can read tasks in their project.

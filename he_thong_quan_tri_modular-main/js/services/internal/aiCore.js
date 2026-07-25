@@ -5,6 +5,7 @@ import {
   normalizeSkills
 } from '../../skillCatalog.js';
 
+// SKILL_RULES map keyword trong tiêu đề/mô tả task sang skill catalog tương ứng.
 const SKILL_RULES = Object.freeze({
   javascript: ['javascript', 'js', 'ecmascript', 'frontend', 'web'],
   react: ['react', 'reactjs', 'jsx', 'component', 'hook', 'redux'],
@@ -16,6 +17,7 @@ const SKILL_RULES = Object.freeze({
   testing: ['test', 'testing', 'qa', 'quality assurance', 'unit test', 'integration test', 'e2e']
 });
 
+// ACTIVE_STATUSES là các trạng thái được tính vào workload hiện tại của thành viên.
 const ACTIVE_STATUSES = new Set([
   'assigned',
   'in_progress',
@@ -25,10 +27,12 @@ const ACTIVE_STATUSES = new Set([
   'todo'
 ]);
 
+// clamp ép điểm số vào khoảng min-max để tránh score âm hoặc vượt 100.
 function clamp(value, min = 0, max = 100) {
   return Math.min(max, Math.max(min, Number(value) || 0));
 }
 
+// searchableText chuẩn hóa text về dạng không dấu và chữ thường để dò keyword.
 function searchableText(value) {
   return String(value || '')
     .normalize('NFD')
@@ -36,6 +40,7 @@ function searchableText(value) {
     .toLowerCase();
 }
 
+// requiredLevelFor suy ra level tối thiểu dựa trên tín hiệu độ khó trong mô tả task.
 function requiredLevelFor(text, skillId) {
   const seniorSignals = ['architecture', 'migration', 'security', 'performance', 'lead', 'kien truc', 'bao mat'];
   const juniorSignals = ['simple', 'basic', 'small fix', 'minor', 'co ban'];
@@ -45,6 +50,7 @@ function requiredLevelFor(text, skillId) {
   return 'Middle';
 }
 
+// analyzeRequiredSkills nhận diện danh sách kỹ năng bắt buộc từ title và description của task.
 export function analyzeRequiredSkills(task = {}) {
   const text = searchableText(`${task.title || task.name || ''} ${task.description || ''}`);
   const matches = [];
@@ -66,14 +72,17 @@ export function analyzeRequiredSkills(task = {}) {
   return matches;
 }
 
+// assignedUserId lấy user đang được giao, hỗ trợ cả field cũ assigneeId.
 function assignedUserId(task = {}) {
   return String(task.assignedTo || task.assigneeId || '').trim();
 }
 
+// isActiveTask xác định task còn tạo tải công việc cho người được giao.
 function isActiveTask(task = {}) {
   return ACTIVE_STATUSES.has(String(task.status || '').trim().toLowerCase());
 }
 
+// workloadFor tính số task đang làm, tổng giờ ước tính và deadline gần nhất của một user.
 function workloadFor(userId, tasks = [], now = Date.now()) {
   const activeTasks = tasks.filter(
     (task) => assignedUserId(task) === userId && isActiveTask(task)
@@ -95,6 +104,7 @@ function workloadFor(userId, tasks = [], now = Date.now()) {
   };
 }
 
+// skillEvaluation so sánh skill cá nhân với requiredSkills và trả điểm phù hợp.
 function skillEvaluation(profileSkills, requiredSkills) {
   const normalized = normalizeSkills(profileSkills);
   const byId = new Map(normalized.map((skill) => [skill.skillId, skill]));
@@ -127,6 +137,7 @@ function skillEvaluation(profileSkills, requiredSkills) {
   };
 }
 
+// recommendCandidates chấm thành viên theo skill, khả dụng, cân bằng tải và trả top 3.
 export function recommendCandidates({ task = {}, members = [], users = [], tasks = [], now = Date.now() }) {
   const requiredSkills = Array.isArray(task.requiredSkills) ? task.requiredSkills : [];
   if (!requiredSkills.length) return [];
@@ -188,6 +199,7 @@ export function recommendCandidates({ task = {}, members = [], users = [], tasks
     .slice(0, 3);
 }
 
+// explainNoEligibleCandidate tạo thông báo ngắn khi AI không thể đề xuất ứng viên.
 export function explainNoEligibleCandidate(requiredSkills = [], members = []) {
   if (!requiredSkills.length) {
     return 'Không nhận diện được kỹ năng bắt buộc từ tiêu đề và mô tả. Leader cần bổ sung mô tả chi tiết hơn.';
@@ -196,6 +208,7 @@ export function explainNoEligibleCandidate(requiredSkills = [], members = []) {
   return 'Không có thành viên nào trong dự án đồng thời đáp ứng đủ kỹ năng và trình độ tối thiểu.';
 }
 
+// normalizeRequiredSkills làm sạch requiredSkills trước khi ghi hoặc dùng để chấm điểm.
 export function normalizeRequiredSkills(requiredSkills = []) {
   const seen = new Set();
   return requiredSkills.flatMap((requirement) => {

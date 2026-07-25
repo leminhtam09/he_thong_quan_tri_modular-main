@@ -1,384 +1,825 @@
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
 rules_version = '2';
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
 service cloud.firestore {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
   match /databases/{database}/documents {
+    // Các hàm bên dưới tái sử dụng điều kiện xác thực và quyền giữa nhiều collection.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function signedIn() {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return request.auth != null;
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function userPath(uid) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return /databases/$(database)/documents/users/$(uid);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function projectPath(projectId) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return /databases/$(database)/documents/projects/$(projectId);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function memberId(projectId, userId) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return projectId + '_' + userId;
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function memberPath(projectId, userId) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return /databases/$(database)/documents/projectMembers/$(memberId(projectId, userId));
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function taskPath(taskId) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return /databases/$(database)/documents/tasks/$(taskId);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function isAdmin() {
+      // Xác định admin dựa trên role trong hồ sơ users của chính tài khoản.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return signedIn()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && exists(userPath(request.auth.uid))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && get(userPath(request.auth.uid)).data.role == 'admin';
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function hasValidProfile(uid) {
+      // Hồ sơ hợp lệ phải tồn tại và có onboarding cùng skill cá nhân đúng schema.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return exists(userPath(uid))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && get(userPath(uid)).data.onboardingCompleted == true
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && get(userPath(uid)).data.skills is list
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && get(userPath(uid)).data.skills.size() > 0;
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function isProjectMember(projectId) {
+      // Kiểm tra user hiện tại có membership trong project hay không.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return signedIn() && exists(memberPath(projectId, request.auth.uid));
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function canManageProject(projectId) {
+      // Owner, admin hoặc leader của project mới được thao tác quản trị.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return signedIn()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && exists(projectPath(projectId))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           get(projectPath(projectId)).data.ownerId == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || isAdmin()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             exists(memberPath(projectId, request.auth.uid))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             && get(memberPath(projectId, request.auth.uid)).data.role == 'leader'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           )
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         );
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validLevel(skill) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return (skill.level == 'Junior' && skill.levelScore == 1)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         || (skill.level == 'Middle' && skill.levelScore == 2)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         || (skill.level == 'Senior' && skill.levelScore == 3);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validCatalogSkill(skill) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return skill is map
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && skill.keys().hasOnly(['skillId', 'name', 'level', 'levelScore'])
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && validLevel(skill)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           (skill.skillId == 'javascript' && skill.name == 'JavaScript')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'react' && skill.name == 'ReactJS')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'nodejs' && skill.name == 'NodeJS')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'firebase' && skill.name == 'Firebase')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'figma' && skill.name == 'Figma')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'uiux' && skill.name == 'UI/UX Design')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'sql' && skill.name == 'SQL')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'testing' && skill.name == 'Software Testing')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         );
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validSkills(skills) {
+      // Kiểm tra danh sách skill cá nhân theo catalog và giới hạn số lượng.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return skills is list
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && skills.size() <= 8
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 1 || validCatalogSkill(skills[0]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 2 || validCatalogSkill(skills[1]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 3 || validCatalogSkill(skills[2]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 4 || validCatalogSkill(skills[3]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 5 || validCatalogSkill(skills[4]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 6 || validCatalogSkill(skills[5]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 7 || validCatalogSkill(skills[6]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 8 || validCatalogSkill(skills[7]));
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validUser(data, uid) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return data.uid == uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && data.email is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && data.emailLower == data.email
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && data.displayName is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && data.role in ['member', 'leader', 'admin']
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && validSkills(data.skills)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && data.onboardingCompleted is bool
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (data.onboardingCompleted == false || data.skills.size() > 0);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validRequiredSkill(skill) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return skill is map
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && skill.keys().hasOnly(['skillId', 'name', 'minimumLevel', 'reason'])
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && skill.minimumLevel in ['Junior', 'Middle', 'Senior']
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && skill.reason is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           (skill.skillId == 'javascript' && skill.name == 'JavaScript')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'react' && skill.name == 'ReactJS')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'nodejs' && skill.name == 'NodeJS')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'firebase' && skill.name == 'Firebase')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'figma' && skill.name == 'Figma')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'uiux' && skill.name == 'UI/UX Design')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'sql' && skill.name == 'SQL')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (skill.skillId == 'testing' && skill.name == 'Software Testing')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         );
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validRequiredSkills(skills) {
+      // Kiểm tra skill mà AI suy ra trước khi cho phép ghi vào task.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return skills is list
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && skills.size() <= 8
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 1 || validRequiredSkill(skills[0]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 2 || validRequiredSkill(skills[1]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 3 || validRequiredSkill(skills[2]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 4 || validRequiredSkill(skills[3]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 5 || validRequiredSkill(skills[4]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 6 || validRequiredSkill(skills[5]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 7 || validRequiredSkill(skills[6]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (skills.size() < 8 || validRequiredSkill(skills[7]));
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+    function validProjectSkill(skill) {
+      // Kiểm tra một dòng Skill Matrix của project.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+      return skill is map
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.keys().hasOnly(['skillId', 'skillName', 'level', 'description'])
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.skillId is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.skillId.size() > 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.skillId.size() <= 120
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.skillName is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.skillName.size() > 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.skillName.size() <= 120
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.description is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.description.size() <= 500
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skill.level in ['Junior', 'Middle', 'Intermediate', 'Senior'];
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+    }
+
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+    function projectSkillEntriesAreUnique(skills) {
+      // Chặn trùng skillId và skillName trong tối đa tám phần tử.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+      return (skills.size() < 2 || (skills[0].skillId != skills[1].skillId && skills[0].skillName != skills[1].skillName))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 3 || (skills[0].skillId != skills[2].skillId && skills[0].skillName != skills[2].skillName && skills[1].skillId != skills[2].skillId && skills[1].skillName != skills[2].skillName))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 4 || (skills[0].skillId != skills[3].skillId && skills[0].skillName != skills[3].skillName && skills[1].skillId != skills[3].skillId && skills[1].skillName != skills[3].skillName && skills[2].skillId != skills[3].skillId && skills[2].skillName != skills[3].skillName))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 5 || (skills[0].skillId != skills[4].skillId && skills[0].skillName != skills[4].skillName && skills[1].skillId != skills[4].skillId && skills[1].skillName != skills[4].skillName && skills[2].skillId != skills[4].skillId && skills[2].skillName != skills[4].skillName && skills[3].skillId != skills[4].skillId && skills[3].skillName != skills[4].skillName))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 6 || (skills[0].skillId != skills[5].skillId && skills[0].skillName != skills[5].skillName && skills[1].skillId != skills[5].skillId && skills[1].skillName != skills[5].skillName && skills[2].skillId != skills[5].skillId && skills[2].skillName != skills[5].skillName && skills[3].skillId != skills[5].skillId && skills[3].skillName != skills[5].skillName && skills[4].skillId != skills[5].skillId && skills[4].skillName != skills[5].skillName))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 7 || (skills[0].skillId != skills[6].skillId && skills[0].skillName != skills[6].skillName && skills[1].skillId != skills[6].skillId && skills[1].skillName != skills[6].skillName && skills[2].skillId != skills[6].skillId && skills[2].skillName != skills[6].skillName && skills[3].skillId != skills[6].skillId && skills[3].skillName != skills[6].skillName && skills[4].skillId != skills[6].skillId && skills[4].skillName != skills[6].skillName && skills[5].skillId != skills[6].skillId && skills[5].skillName != skills[6].skillName))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 8 || (skills[0].skillId != skills[7].skillId && skills[0].skillName != skills[7].skillName && skills[1].skillId != skills[7].skillId && skills[1].skillName != skills[7].skillName && skills[2].skillId != skills[7].skillId && skills[2].skillName != skills[7].skillName && skills[3].skillId != skills[7].skillId && skills[3].skillName != skills[7].skillName && skills[4].skillId != skills[7].skillId && skills[4].skillName != skills[7].skillName && skills[5].skillId != skills[7].skillId && skills[5].skillName != skills[7].skillName && skills[6].skillId != skills[7].skillId && skills[6].skillName != skills[7].skillName));
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+    }
+
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+    function validProjectSkills(skills) {
+      // Kiểm tra toàn bộ Skill Matrix, bao gồm kiểu dữ liệu, giới hạn và tính duy nhất.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+      return skills is list
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && skills.size() <= 8
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 1 || validProjectSkill(skills[0]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 2 || validProjectSkill(skills[1]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 3 || validProjectSkill(skills[2]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 4 || validProjectSkill(skills[3]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 5 || validProjectSkill(skills[4]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 6 || validProjectSkill(skills[5]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 7 || validProjectSkill(skills[6]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (skills.size() < 8 || validProjectSkill(skills[7]))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && projectSkillEntriesAreUnique(skills);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+    }
+
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validSuggestion(suggestion, projectId) {
+      // Kiểm tra suggestion AI có thuộc đúng project và đúng schema lưu trữ không.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return suggestion is map
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && suggestion.userId is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && suggestion.matchScore >= 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && suggestion.matchScore <= 100
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && exists(memberPath(projectId, suggestion.userId));
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validSuggestions(suggestions, projectId) {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return suggestions is list
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && suggestions.size() <= 3
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (suggestions.size() < 1 || validSuggestion(suggestions[0], projectId))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (suggestions.size() < 2 || validSuggestion(suggestions[1], projectId))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (suggestions.size() < 3 || validSuggestion(suggestions[2], projectId));
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     function validAssignmentTarget(projectId, userId) {
+      // Chỉ cho phép gán task cho thành viên project có hồ sơ skill hợp lệ.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       return userId is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && exists(memberPath(projectId, userId))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && hasValidProfile(userId);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     match /users/{uid} {
+      // Bảo vệ hồ sơ: user đọc được khi đăng nhập, chỉ tự cập nhật profile của mình.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow read: if signedIn();
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow create: if signedIn()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.auth.uid == uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && validUser(request.resource.data, uid)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.role == 'member'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.onboardingCompleted == false
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.skills.size() == 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.updatedAt == request.time;
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow update: if signedIn()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.auth.uid == uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && validUser(request.resource.data, uid)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.role == resource.data.role
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.uid == resource.data.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.email == resource.data.email
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.emailLower == resource.data.emailLower
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdAt == resource.data.createdAt
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.updatedAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.diff(resource.data).affectedKeys()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           .hasOnly(['displayName', 'avatar', 'skills', 'onboardingCompleted', 'updatedAt']);
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow delete: if false;
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     match /projects/{projectId} {
+      // Project chỉ hiển thị cho admin/member và chỉ manager được thay đổi.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow read: if isAdmin() || isProjectMember(projectId);
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow create: if signedIn()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && hasValidProfile(request.auth.uid)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.keys().hasOnly([
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'code', 'name', 'description', 'status', 'ownerId',
-          'createdBy', 'createdAt', 'updatedAt'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+          'createdBy', 'skillMatrix', 'createdAt', 'updatedAt'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         ])
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && request.resource.data.keys().hasAll(['skillMatrix'])
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.ownerId == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdBy == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && validProjectSkills(request.resource.data.skillMatrix)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.updatedAt == request.time;
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow update: if canManageProject(projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.ownerId == resource.data.ownerId
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdBy == resource.data.createdBy
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdAt == resource.data.createdAt
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.updatedAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+        && (!request.resource.data.keys().hasAny(['skillMatrix']) || validProjectSkills(request.resource.data.skillMatrix))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['code', 'name', 'description', 'status', 'updatedAt']);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
+          .hasOnly(['code', 'name', 'description', 'status', 'skillMatrix', 'updatedAt']);
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow delete: if canManageProject(projectId);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     match /projectMembers/{membershipId} {
+      // Membership được dùng để xác định phạm vi project của từng user.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow read: if signedIn()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           isAdmin()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || resource.data.userId == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || isProjectMember(resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         );
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow create: if signedIn()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && membershipId == memberId(request.resource.data.projectId, request.resource.data.userId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.keys().hasOnly(['projectId', 'userId', 'role', 'joinedAt', 'addedBy'])
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.role in ['leader', 'member']
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.addedBy == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.joinedAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && hasValidProfile(request.resource.data.userId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && !exists(memberPath(request.resource.data.projectId, request.resource.data.userId))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           canManageProject(request.resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             getAfter(projectPath(request.resource.data.projectId)).data.ownerId == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             && request.resource.data.userId == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             && request.resource.data.role == 'leader'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           )
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         );
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow update: if canManageProject(resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.projectId == resource.data.projectId
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.userId == resource.data.userId
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.joinedAt == resource.data.joinedAt
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.addedBy == resource.data.addedBy
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.role in ['leader', 'member']
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']);
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow delete: if canManageProject(resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && get(projectPath(resource.data.projectId)).data.ownerId != resource.data.userId;
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     match /tasks/{taskId} {
+      // Task được đọc trong project; create/update/delete đều qua các nhánh quyền riêng.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow read: if isAdmin() || isProjectMember(resource.data.projectId);
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow create: if canManageProject(request.resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.keys().hasOnly([
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'projectId', 'title', 'description', 'priority', 'deadline',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'estimatedHours', 'workloadWeight', 'status', 'assignedTo',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'assignmentMethod', 'requiredSkills', 'aiSuggestions',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'aiSuggestionUserIds', 'aiAnalysisStatus', 'noEligibleCandidateReason',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'approvedBy', 'approvedAt', 'overriddenBy', 'overriddenAt',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'overrideReason', 'assignmentDecisionId', 'createdBy',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'createdAt', 'updatedAt'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         ])
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.status == 'pending_approval'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.assignedTo == null
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.assignmentMethod == 'ai_pending'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.requiredSkills.size() == 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.aiSuggestions.size() == 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.aiSuggestionUserIds.size() == 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.assignmentDecisionId == null
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.approvedBy == null
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.overriddenBy == null
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdBy == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.updatedAt == request.time;
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow update: if aiAnalysisUpdate()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         || aiApprovalUpdate(taskId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         || leaderOverrideUpdate(taskId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         || workStatusUpdate();
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow delete: if canManageProject(resource.data.projectId);
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       function aiAnalysisUpdate() {
+        // Chỉ cho cập nhật các trường kết quả AI theo schema được phép.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         return canManageProject(resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && resource.data.status == 'pending_approval'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.status == 'pending_approval'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.assignedTo == null
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.assignmentMethod == 'ai_pending'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && validRequiredSkills(request.resource.data.requiredSkills)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && validSuggestions(request.resource.data.aiSuggestions, resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.aiSuggestionUserIds.size() == request.resource.data.aiSuggestions.size()
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (request.resource.data.aiSuggestions.size() < 1
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || request.resource.data.aiSuggestionUserIds[0] == request.resource.data.aiSuggestions[0].userId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (request.resource.data.aiSuggestions.size() < 2
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || request.resource.data.aiSuggestionUserIds[1] == request.resource.data.aiSuggestions[1].userId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (request.resource.data.aiSuggestions.size() < 3
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || request.resource.data.aiSuggestionUserIds[2] == request.resource.data.aiSuggestions[2].userId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.updatedAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'requiredSkills',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'aiSuggestions',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'aiSuggestionUserIds',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'aiAnalysisStatus',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'noEligibleCandidateReason',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'updatedAt'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           ]);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       function commonDecisionUpdate(taskId) {
+        // Điều kiện chung cho thao tác assignment phải tạo kèm decision audit.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         return canManageProject(resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && resource.data.status == 'pending_approval'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && resource.data.assignedTo == null
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.status == 'assigned'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && validAssignmentTarget(resource.data.projectId, request.resource.data.assignedTo)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.assignmentDecisionId is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && existsAfter(/databases/$(database)/documents/assignmentDecisions/$(request.resource.data.assignmentDecisionId))
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.aiSuggestions == resource.data.aiSuggestions
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.requiredSkills == resource.data.requiredSkills
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.updatedAt == request.time;
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       function aiApprovalUpdate(taskId) {
+        // Nhánh duyệt suggestion AI chỉ cho chọn user trong danh sách AI đã lưu.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         return commonDecisionUpdate(taskId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.assignmentMethod == 'ai_approved'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.assignedTo in resource.data.aiSuggestionUserIds
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.approvedBy == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.approvedAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'assignedTo', 'status', 'assignmentMethod', 'assignmentDecisionId',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'approvedBy', 'approvedAt', 'updatedAt'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           ]);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       function leaderOverrideUpdate(taskId) {
+        // Nhánh override yêu cầu Leader/Admin và lý do giải trình.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         return commonDecisionUpdate(taskId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.assignmentMethod == 'leader_override'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.overriddenBy == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.overriddenAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.overrideReason is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.overrideReason.size() > 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'assignedTo', 'status', 'assignmentMethod', 'assignmentDecisionId',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             'overriddenBy', 'overriddenAt', 'overrideReason', 'updatedAt'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           ]);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       function workStatusUpdate() {
+        // Member được giao task có thể cập nhật status tiến độ hợp lệ.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         return resource.data.status != 'pending_approval'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && (canManageProject(resource.data.projectId) || resource.data.assignedTo == request.auth.uid)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.status in ['in_progress', 'completed', 'cancelled']
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.updatedAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       }
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     match /assignmentDecisions/{decisionId} {
+      // Audit assignment chỉ được đọc trong phạm vi project và không cho sửa/xóa.
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow read: if isAdmin() || isProjectMember(resource.data.projectId);
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow create: if canManageProject(request.resource.data.projectId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.keys().hasOnly([
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'taskId', 'projectId', 'originalSuggestions', 'selectedUserId',
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           'decision', 'leaderId', 'reason', 'createdAt'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         ])
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.leaderId == request.auth.uid
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.decision in ['approved_ai', 'overridden_by_leader']
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && request.resource.data.createdAt == request.time
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && validAssignmentTarget(request.resource.data.projectId, request.resource.data.selectedUserId)
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && getAfter(taskPath(request.resource.data.taskId)).data.assignmentDecisionId == decisionId
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && getAfter(taskPath(request.resource.data.taskId)).data.assignedTo == request.resource.data.selectedUserId
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && getAfter(taskPath(request.resource.data.taskId)).data.aiSuggestions == request.resource.data.originalSuggestions
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         && (
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           (request.resource.data.decision == 'approved_ai'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             && request.resource.data.reason == null
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             && getAfter(taskPath(request.resource.data.taskId)).data.assignmentMethod == 'ai_approved')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
           || (request.resource.data.decision == 'overridden_by_leader'
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             && request.resource.data.reason is string
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             && request.resource.data.reason.size() > 0
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
             && getAfter(taskPath(request.resource.data.taskId)).data.assignmentMethod == 'leader_override')
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
         );
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow update, delete: if false;
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
 
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     match /{document=**} {
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
       allow read, write: if false;
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
     }
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
   }
+// Chú thích: dòng này là một phần của điều kiện bảo mật Firestore.
 }

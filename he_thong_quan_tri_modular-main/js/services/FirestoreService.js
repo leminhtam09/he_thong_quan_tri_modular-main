@@ -21,7 +21,13 @@ import {
   hasValidSkills,
   normalizeSkills
 } from '../skillCatalog.js';
+import {
+  canManageProjectSkillMatrix as canManageProjectSkillMatrixForUser,
+  normalizeProjectSkill,
+  normalizeProjectSkillMatrix
+} from './ProjectSkillMatrixService.js';
 
+// COLLECTIONS gom tên collection Firestore để tránh gõ lệch giữa các service.
 export const COLLECTIONS = Object.freeze({
   users: 'users',
   projects: 'projects',
@@ -30,9 +36,11 @@ export const COLLECTIONS = Object.freeze({
   assignmentDecisions: 'assignmentDecisions'
 });
 
+// Thông báo dùng chung khi thành viên chưa có Skill Matrix cá nhân hợp lệ.
 export const MEMBER_SKILLS_REQUIRED_MESSAGE =
   'Thành viên này chưa cập nhật kỹ năng cá nhân, không thể thêm vào dự án';
 
+// TASK_STATUSES là các trạng thái task được phép cập nhật từ UI.
 const TASK_STATUSES = new Set([
   'pending_approval',
   'assigned',
@@ -41,16 +49,26 @@ const TASK_STATUSES = new Set([
   'cancelled'
 ]);
 
+// requireSignedIn trả user hiện tại hoặc chặn thao tác khi chưa đăng nhập.
 function requireSignedIn() {
   const user = auth.currentUser;
   if (!user) throw new Error('AUTH_REQUIRED');
   return user;
 }
 
+// projectSkillMatrixError tạo lỗi có code riêng cho nghiệp vụ Skill Matrix project.
+function projectSkillMatrixError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+// normalizeEmail chuẩn hóa email để tìm kiếm không phân biệt chữ hoa/thường.
 function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
 }
 
+// toMillis đổi Timestamp/string/date thành số millis để sắp xếp an toàn.
 function toMillis(value) {
   if (!value) return 0;
   if (typeof value.toMillis === 'function') return value.toMillis();
@@ -58,18 +76,22 @@ function toMillis(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+// sortNewest sắp xếp danh sách theo createdAt mới nhất trước.
 function sortNewest(items) {
   return [...items].sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 }
 
+// memberDocumentId tạo id duy nhất cho quan hệ project-user.
 function memberDocumentId(projectId, userId) {
   return `${String(projectId)}_${String(userId)}`;
 }
 
+// safeRole chỉ cho phép hai role nội bộ: leader hoặc member.
 function safeRole(role) {
   return role === 'leader' ? 'leader' : 'member';
 }
 
+// managerFromSnapshots xác định user có quyền quản lý project từ profile, owner hoặc membership.
 function managerFromSnapshots(currentUser, project, currentProfile, membership) {
   return Boolean(
     currentProfile?.role === 'admin' ||
@@ -78,6 +100,7 @@ function managerFromSnapshots(currentUser, project, currentProfile, membership) 
   );
 }
 
+// cleanSuggestion chuẩn hóa đề xuất AI trước khi lưu vào document task.
 function cleanSuggestion(suggestion) {
   return {
     userId: String(suggestion.userId),
@@ -101,7 +124,9 @@ function cleanSuggestion(suggestion) {
   };
 }
 
+// FirestoreService là lớp truy cập dữ liệu chính cho user, project, member, task và audit assignment.
 export default class FirestoreService {
+  // createUser tạo hồ sơ Firestore lần đầu cho Firebase user và giữ nguyên nếu đã tồn tại.
   async createUser(firebaseUser) {
     if (!firebaseUser?.uid) throw new Error('createUser: missing uid');
     const ref = doc(db, COLLECTIONS.users, firebaseUser.uid);
@@ -128,17 +153,20 @@ export default class FirestoreService {
     });
   }
 
+  // getCurrentUserProfile đọc hồ sơ user theo uid hoặc user đang đăng nhập.
   async getCurrentUserProfile(uid) {
     const userId = uid || requireSignedIn().uid;
     const snapshot = await getDoc(doc(db, COLLECTIONS.users, String(userId)));
     return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
   }
 
+  // getUser là alias đọc hồ sơ user, trả null khi thiếu uid.
   async getUser(uid) {
     if (!uid) return null;
     return this.getCurrentUserProfile(uid);
   }
 
+  // getUsers đọc toàn bộ hồ sơ tài khoản để trang nhân sự hiển thị.
   async getUsers() {
     requireSignedIn();
     const snapshot = await getDocs(collection(db, COLLECTIONS.users));
@@ -147,6 +175,7 @@ export default class FirestoreService {
       .sort((a, b) => String(a.displayName || a.email).localeCompare(String(b.displayName || b.email)));
   }
 
+  // subscribeUsers theo dõi realtime danh sách user và trả unsubscribe.
   subscribeUsers(callback, onError) {
     requireSignedIn();
     return onSnapshot(
@@ -161,6 +190,7 @@ export default class FirestoreService {
     );
   }
 
+  // updateUserProfile cho phép user tự cập nhật tên, avatar và kỹ năng cá nhân.
   async updateUserProfile(uid, profileData = {}) {
     const currentUser = requireSignedIn();
     if (String(uid) !== currentUser.uid) throw new Error('ONLY_SELF_PROFILE_UPDATE_ALLOWED');
@@ -185,16 +215,19 @@ export default class FirestoreService {
     return this.getCurrentUserProfile(currentUser.uid);
   }
 
+  // saveUserSkills chuẩn hóa kỹ năng rồi đánh dấu onboarding đã hoàn tất.
   async saveUserSkills(uid, skills) {
     const normalized = normalizeSkills(skills);
     if (!normalized.length) throw new Error('Vui lòng chọn ít nhất một kỹ năng.');
     return this.updateUserProfile(uid, { skills: normalized });
   }
 
+  // hasCompletedOnboarding kiểm tra user đã có hồ sơ skill hợp lệ hay chưa.
   async hasCompletedOnboarding(uid) {
     return hasCompletedProfileOnboarding(await this.getCurrentUserProfile(uid));
   }
 
+  // findUserByEmail tìm một user theo emailLower để thêm vào project.
   async findUserByEmail(email) {
     requireSignedIn();
     const emailLower = normalizeEmail(email);
@@ -210,6 +243,7 @@ export default class FirestoreService {
     return first ? { id: first.id, ...first.data() } : null;
   }
 
+  // createProject tạo project mới và tự thêm người tạo làm leader.
   async createProject(projectData = {}) {
     const currentUser = requireSignedIn();
     const profile = await this.getCurrentUserProfile(currentUser.uid);
@@ -231,6 +265,7 @@ export default class FirestoreService {
       status: projectData.status || 'active',
       ownerId: currentUser.uid,
       createdBy: currentUser.uid,
+      skillMatrix: normalizeProjectSkillMatrix(projectData.skillMatrix || []),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     };
@@ -249,12 +284,14 @@ export default class FirestoreService {
     return { id: projectRef.id, ...project };
   }
 
+  // getProject đọc một project theo id, trả null nếu không tồn tại.
   async getProject(projectId) {
     if (!projectId) return null;
     const snapshot = await getDoc(doc(db, COLLECTIONS.projects, String(projectId)));
     return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
   }
 
+  // getProjects trả project user được xem; admin thấy toàn bộ project.
   async getProjects() {
     const currentUser = requireSignedIn();
     const profile = await this.getCurrentUserProfile(currentUser.uid);
@@ -276,6 +313,7 @@ export default class FirestoreService {
     return sortNewest(projects.filter(Boolean));
   }
 
+  // subscribeProjects theo dõi realtime project user được tham gia hoặc toàn bộ nếu là admin.
   subscribeProjects(callback, onError) {
     const currentUser = requireSignedIn();
     let stopped = false;
@@ -343,6 +381,7 @@ export default class FirestoreService {
     };
   }
 
+  // canManageProject kiểm tra quyền quản lý project cho thao tác sửa/xóa/thành viên/task.
   async canManageProject(projectId) {
     const currentUser = requireSignedIn();
     const [project, profile, membership] = await Promise.all([
@@ -353,6 +392,108 @@ export default class FirestoreService {
     return managerFromSnapshots(currentUser, project, profile, membership);
   }
 
+  // canManageProjectSkillMatrix kiểm tra quyền sửa Skill Matrix project từ profile và membership.
+  async canManageProjectSkillMatrix(projectId) {
+    const currentUser = requireSignedIn();
+    const [project, profile, membership] = await Promise.all([
+      this.getProject(projectId),
+      this.getCurrentUserProfile(currentUser.uid),
+      this.getProjectMember(projectId, currentUser.uid)
+    ]);
+    if (!project) return false;
+    return canManageProjectSkillMatrixForUser(project, {
+      uid: currentUser.uid,
+      role: profile?.role,
+      projectRole: membership?.role
+    }) && managerFromSnapshots(currentUser, project, profile, membership);
+  }
+
+  // getProjectSkillMatrix đọc và chuẩn hóa Skill Matrix của project.
+  async getProjectSkillMatrix(projectId) {
+    const project = await this.getProject(projectId);
+    if (!project) throw projectSkillMatrixError('PROJECT_NOT_FOUND', 'Không tìm thấy project này.');
+    return normalizeProjectSkillMatrix(project.skillMatrix || []);
+  }
+
+  // _runProjectSkillMatrixTransaction kiểm tra quyền rồi cập nhật matrix trong transaction.
+  async _runProjectSkillMatrixTransaction(projectId, operation) {
+    const currentUser = requireSignedIn();
+    const projectRef = doc(db, COLLECTIONS.projects, String(projectId));
+    const profileRef = doc(db, COLLECTIONS.users, currentUser.uid);
+    const membershipRef = doc(
+      db,
+      COLLECTIONS.projectMembers,
+      memberDocumentId(projectId, currentUser.uid)
+    );
+
+    return runTransaction(db, async (transaction) => {
+      const [projectSnapshot, profileSnapshot, membershipSnapshot] = await Promise.all([
+        transaction.get(projectRef),
+        transaction.get(profileRef),
+        transaction.get(membershipRef)
+      ]);
+      if (!projectSnapshot.exists()) throw projectSkillMatrixError('PROJECT_NOT_FOUND', 'Không tìm thấy project này.');
+
+      const project = { id: projectSnapshot.id, ...projectSnapshot.data() };
+      const membership = membershipSnapshot.exists() ? membershipSnapshot.data() : null;
+      if (!managerFromSnapshots(currentUser, project, profileSnapshot.data(), membership)) {
+        throw projectSkillMatrixError(
+          'PROJECT_SKILL_MATRIX_FORBIDDEN',
+          'Bạn không có quyền chỉnh sửa Skill Matrix của project này.'
+        );
+      }
+
+      const currentSkills = normalizeProjectSkillMatrix(project.skillMatrix || []);
+      const nextSkills = operation(currentSkills, project);
+      normalizeProjectSkillMatrix(nextSkills);
+      transaction.update(projectRef, {
+        skillMatrix: nextSkills,
+        updatedAt: serverTimestamp()
+      });
+      return nextSkills;
+    });
+  }
+
+  // addProjectSkill thêm một skill mới vào Skill Matrix của project.
+  async addProjectSkill(projectId, skillData, currentUser) {
+    const newSkill = normalizeProjectSkill(skillData);
+    return this._runProjectSkillMatrixTransaction(projectId, (currentSkills) => {
+      if (currentSkills.some((skill) => skill.skillName.toLocaleLowerCase() === newSkill.skillName.toLocaleLowerCase())) {
+        throw new Error('Skill này đã tồn tại trong project.');
+      }
+      if (currentSkills.length >= 8) throw new Error('Project chỉ được có tối đa 8 skill.');
+      return [...currentSkills, newSkill];
+    });
+  }
+
+  // updateProjectSkill sửa tên, level hoặc mô tả của một skill trong project.
+  async updateProjectSkill(projectId, skillId, skillData, currentUser) {
+    const oldSkillId = String(skillId || '').trim();
+    if (!oldSkillId) throw new Error('Không xác định được skill cần sửa.');
+    const updatedSkill = normalizeProjectSkill(skillData);
+    return this._runProjectSkillMatrixTransaction(projectId, (currentSkills) => {
+      const index = currentSkills.findIndex((skill) => skill.skillId === oldSkillId);
+      if (index < 0) throw projectSkillMatrixError('PROJECT_SKILL_NOT_FOUND', 'Không tìm thấy skill này trong project.');
+      if (currentSkills.some((skill, skillIndex) => skillIndex !== index && skill.skillId === updatedSkill.skillId)) {
+        throw new Error('Skill này đã tồn tại trong project.');
+      }
+      return currentSkills.map((skill, skillIndex) => skillIndex === index ? updatedSkill : skill);
+    });
+  }
+
+  // deleteProjectSkill xóa một skill khỏi Skill Matrix của project.
+  async deleteProjectSkill(projectId, skillId, currentUser) {
+    const targetSkillId = String(skillId || '').trim();
+    if (!targetSkillId) throw new Error('Không xác định được skill cần xóa.');
+    return this._runProjectSkillMatrixTransaction(projectId, (currentSkills) => {
+      if (!currentSkills.some((skill) => skill.skillId === targetSkillId)) {
+        throw projectSkillMatrixError('PROJECT_SKILL_NOT_FOUND', 'Không tìm thấy skill này trong project.');
+      }
+      return currentSkills.filter((skill) => skill.skillId !== targetSkillId);
+    });
+  }
+
+  // updateProject chỉ cập nhật các field project được cho phép khi user có quyền quản lý.
   async updateProject(projectId, patch = {}) {
     if (!(await this.canManageProject(projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
     const allowed = {};
@@ -365,6 +506,7 @@ export default class FirestoreService {
     });
   }
 
+  // deleteProject xóa project kèm member và task phụ thuộc bằng batch client.
   async deleteProject(projectId) {
     if (!(await this.canManageProject(projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
     const [members, tasks] = await Promise.all([
@@ -379,6 +521,7 @@ export default class FirestoreService {
     await batch.commit();
   }
 
+  // addProjectMemberByEmail tìm user theo email rồi thêm vào project nếu hồ sơ skill hợp lệ.
   async addProjectMemberByEmail(projectId, email, role = 'member') {
     const targetUser = await this.findUserByEmail(email);
     if (!targetUser) throw new Error('Không tìm thấy tài khoản với email này.');
@@ -386,6 +529,7 @@ export default class FirestoreService {
     return this.addProjectMemberByUid(projectId, targetUser.uid || targetUser.id, role);
   }
 
+  // addProjectMemberByUid thêm user vào project trong transaction sau khi kiểm quyền leader/admin.
   async addProjectMemberByUid(projectId, userId, role = 'member') {
     const currentUser = requireSignedIn();
     const projectRef = doc(db, COLLECTIONS.projects, String(projectId));
@@ -439,6 +583,7 @@ export default class FirestoreService {
     });
   }
 
+  // getProjectMember đọc một membership cụ thể của user trong project.
   async getProjectMember(projectId, userId) {
     if (!projectId || !userId) return null;
     const snapshot = await getDoc(
@@ -447,6 +592,7 @@ export default class FirestoreService {
     return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
   }
 
+  // getMembersByProject đọc danh sách membership rồi ghép hồ sơ và skill cá nhân.
   async getMembersByProject(projectId) {
     requireSignedIn();
     const snapshot = await getDocs(
@@ -458,6 +604,7 @@ export default class FirestoreService {
     return this._joinMemberProfiles(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
   }
 
+  // _joinMemberProfiles bổ sung displayName, email, avatar và skill cho từng membership.
   async _joinMemberProfiles(memberships) {
     return Promise.all(
       memberships.map(async (membership) => {
@@ -474,6 +621,7 @@ export default class FirestoreService {
     );
   }
 
+  // subscribeProjectMembers theo dõi realtime thành viên project và ghép profile mới nhất.
   subscribeProjectMembers(projectId, callback, onError) {
     requireSignedIn();
     let revision = 0;
@@ -497,6 +645,7 @@ export default class FirestoreService {
     );
   }
 
+  // updateMember đổi role của thành viên khi user hiện tại có quyền quản lý project.
   async updateMember(projectId, userId, patch = {}) {
     if (!(await this.canManageProject(projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
     await updateDoc(
@@ -505,6 +654,7 @@ export default class FirestoreService {
     );
   }
 
+  // removeProjectMember xóa thành viên khỏi project nhưng không cho xóa owner.
   async removeProjectMember(projectId, userId) {
     const currentUser = requireSignedIn();
     const projectRef = doc(db, COLLECTIONS.projects, String(projectId));
@@ -535,6 +685,7 @@ export default class FirestoreService {
     });
   }
 
+  // createTask tạo task ở trạng thái chờ AI phân tích và Leader duyệt assignment.
   async createTask(taskData = {}) {
     const currentUser = requireSignedIn();
     const projectId = String(taskData.projectId || '');
@@ -575,6 +726,7 @@ export default class FirestoreService {
     return { id: taskRef.id, ...task };
   }
 
+  // updateTaskAIAnalysis lưu requiredSkills và tối đa 3 đề xuất AI vào task.
   async updateTaskAIAnalysis(taskId, { requiredSkills = [], aiSuggestions = [], noEligibleCandidateReason = null } = {}) {
     const task = await this.getTask(taskId);
     if (!task || !(await this.canManageProject(task.projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
@@ -590,6 +742,7 @@ export default class FirestoreService {
     return this.getTask(taskId);
   }
 
+  // markTaskAIAnalysisFailed ghi trạng thái lỗi AI nhưng vẫn giữ task để Leader xử lý.
   async markTaskAIAnalysisFailed(taskId, reason) {
     const task = await this.getTask(taskId);
     if (!task || !(await this.canManageProject(task.projectId))) throw new Error('PROJECT_MANAGER_REQUIRED');
@@ -600,12 +753,14 @@ export default class FirestoreService {
     });
   }
 
+  // getTask đọc một task theo id.
   async getTask(taskId) {
     if (!taskId) return null;
     const snapshot = await getDoc(doc(db, COLLECTIONS.tasks, String(taskId)));
     return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
   }
 
+  // getTasks đọc task theo project hoặc gom task từ các project user có quyền xem.
   async getTasks({ projectId } = {}) {
     requireSignedIn();
     if (!projectId) {
@@ -619,6 +774,7 @@ export default class FirestoreService {
     return sortNewest(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
   }
 
+  // subscribeTasks theo dõi realtime task của một project.
   subscribeTasks(callback, { projectId } = {}, onError) {
     requireSignedIn();
     if (!projectId) throw new Error('subscribeTasks requires projectId');
@@ -629,6 +785,7 @@ export default class FirestoreService {
     );
   }
 
+  // updateTask cho phép manager hoặc assignee cập nhật status vận hành của task.
   async updateTask(taskIdOrProjectId, patchOrTaskId, maybePatch) {
     const taskId = maybePatch ? patchOrTaskId : taskIdOrProjectId;
     const patch = maybePatch || patchOrTaskId || {};
@@ -648,6 +805,7 @@ export default class FirestoreService {
     });
   }
 
+  // approveTask duyệt một ứng viên nằm trong đề xuất AI ban đầu.
   async approveTask(taskId, selectedUserId) {
     return this._decideAssignment(taskId, selectedUserId, {
       decision: 'approved_ai',
@@ -656,6 +814,7 @@ export default class FirestoreService {
     });
   }
 
+  // overrideTask cho phép Leader chọn người khác và bắt buộc lưu lý do override.
   async overrideTask(taskId, selectedUserId, reason) {
     const cleanReason = String(reason || '').trim();
     if (!cleanReason) throw new Error('Vui lòng nhập lý do Override.');
@@ -666,6 +825,7 @@ export default class FirestoreService {
     });
   }
 
+  // _decideAssignment ghi assignment và bản ghi audit decision trong cùng transaction.
   async _decideAssignment(taskId, selectedUserId, decisionData) {
     const currentUser = requireSignedIn();
     const taskRef = doc(db, COLLECTIONS.tasks, String(taskId));
@@ -758,6 +918,7 @@ export default class FirestoreService {
     });
   }
 
+  // deleteTask xóa task khi user hiện tại có quyền quản lý project chứa task đó.
   async deleteTask(projectIdOrTaskId, maybeTaskId) {
     const taskId = maybeTaskId || projectIdOrTaskId;
     const task = await this.getTask(taskId);
@@ -765,6 +926,7 @@ export default class FirestoreService {
     await deleteDoc(doc(db, COLLECTIONS.tasks, String(taskId)));
   }
 
+  // getAssignmentDecisions đọc lịch sử duyệt/override của một task để audit.
   async getAssignmentDecisions(taskId) {
     requireSignedIn();
     const task = await this.getTask(taskId);
@@ -780,4 +942,5 @@ export default class FirestoreService {
   }
 }
 
+// Xuất helper tạo id membership để test và rule liên quan dùng lại.
 export { memberDocumentId };

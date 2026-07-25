@@ -11,10 +11,12 @@ const tasksByProject = new Map();
 const membersByProject = new Map();
 const unsubscribers = new Map();
 
+// escapeHtml bảo vệ nội dung realtime trước khi render bằng innerHTML.
 function escapeHtml(value) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 }
 
+// render tổng hợp số liệu dashboard, workload member và task chờ duyệt.
 function render() {
   const tasks = [...tasksByProject.values()].flat();
   const uniqueMembers = new Map([...membersByProject.values()].flat().map((member) => [member.userId, member]));
@@ -34,6 +36,7 @@ function render() {
   document.getElementById('dashboard-pending-tasks').innerHTML = pending.length ? pending.map((task) => `<a href="tasks.html" class="block p-3 bg-slate-950 border border-slate-800 rounded-xl"><p class="text-sm font-semibold">${escapeHtml(task.title)}</p><p class="text-xs text-slate-500 mt-1">${task.aiSuggestions?.length || 0} đề xuất AI</p></a>`).join('') : '<p class="text-sm text-slate-500">Không có task chờ duyệt.</p>';
 }
 
+// syncProjects cập nhật subscription task/member cho từng project user được xem.
 function syncProjects(nextProjects) {
   projects = nextProjects;
   const ids = new Set(projects.map((project) => project.id));
@@ -53,6 +56,7 @@ function syncProjects(nextProjects) {
   render();
 }
 
+// init kiểm tra đăng nhập rồi bắt đầu nghe realtime danh sách project.
 async function init() {
   if (!(await requireAuth())) return;
   projectsApi.subscribeProjects(syncProjects, console.error);

@@ -1,18 +1,23 @@
+/* Đặt font mặc định cho toàn bộ giao diện. */
 body {
     font-family: 'Plus Jakarta Sans', sans-serif;
 }
-/* Custom scrollbars */
+
+/* Tùy chỉnh scrollbar WebKit để đồng bộ với nền tối của app. */
 ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
 }
+
 ::-webkit-scrollbar-track {
     background: #0f172a;
 }
+
 ::-webkit-scrollbar-thumb {
     background: #334155;
     border-radius: 3px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
     background: #475569;
 }

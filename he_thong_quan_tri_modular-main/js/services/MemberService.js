@@ -2,6 +2,7 @@ import FirestoreService from './FirestoreService.js';
 
 const firestore = new FirestoreService();
 
+// MemberService gom API thêm, đọc, theo dõi và xóa thành viên trong project.
 export function MemberService() {
   return {
     addProjectMemberByEmail: (projectId, email, role) =>

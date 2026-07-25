@@ -1,4 +1,4 @@
-// Compatibility entry point for older imports. Business data is no longer read from browser storage.
+// Xuất lại AI core để code cũ có thể import từ js/ai-engine.js.
 export {
   analyzeRequiredSkills,
   explainNoEligibleCandidate,

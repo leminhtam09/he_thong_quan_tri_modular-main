@@ -4,6 +4,7 @@ import { mountSkillMatrix } from '../skillMatrix.js';
 
 const users = UserService();
 
+// init tải hồ sơ hiện tại, mount Skill Matrix và lưu thay đổi profile.
 async function init() {
   const user = await requireAuth();
   if (!user) return;

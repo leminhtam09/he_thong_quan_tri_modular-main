@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 
+// filesUnder duyệt source runtime, bỏ node_modules/.git/tests để kiểm invariant app.
 function filesUnder(directory) {
   return readdirSync(directory).flatMap((name) => {
     const path = join(directory, name);
@@ -13,6 +14,7 @@ function filesUnder(directory) {
   });
 }
 
+// runtimeFiles là tập file app được quét để đảm bảo kiến trúc không bị lệch.
 const runtimeFiles = filesUnder(root).filter((path) => /\.(?:js|jsx|html)$/.test(path));
 
 test('Firebase chỉ được khởi tạo trong js/firebase.js', () => {

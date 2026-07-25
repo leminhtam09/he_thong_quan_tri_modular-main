@@ -14,19 +14,23 @@ let activeTask = null;
 const membersByProject = new Map();
 const taskSubscriptions = new Map();
 
+// escapeHtml bảo vệ dữ liệu task/project/member trước khi render bằng innerHTML.
 function escapeHtml(value) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 }
 
+// projectName đổi projectId thành tên project để hiển thị trong bảng task.
 function projectName(projectId) {
   return projects.find((project) => project.id === projectId)?.name || projectId;
 }
 
+// memberName đổi userId thành tên thành viên trong phạm vi project.
 function memberName(projectId, userId) {
   if (!userId) return 'Chưa giao';
   return membersByProject.get(projectId)?.find((member) => member.userId === userId)?.displayName || userId;
 }
 
+// showMessage hiển thị thông báo thành công/lỗi cho các form và modal.
 function showMessage(id, message = '', error = false) {
   const element = document.getElementById(id);
   if (!element) return;
@@ -35,10 +39,12 @@ function showMessage(id, message = '', error = false) {
   element.classList.toggle('text-rose-300', error);
 }
 
+// currentFilter trả project filter hiện tại của bảng task.
 function currentFilter() {
   return document.getElementById('task-project-filter')?.value || 'all';
 }
 
+// renderTasks vẽ bảng task, trạng thái, requiredSkills và nút review/delete theo quyền.
 function renderTasks() {
   const filtered = currentFilter() === 'all' ? tasks : tasks.filter((task) => task.projectId === currentFilter());
   const body = document.getElementById('tasks-table-body');
@@ -61,6 +67,7 @@ function renderTasks() {
   }).join('');
 }
 
+// renderProjectSelects cập nhật dropdown lọc task và dropdown tạo task.
 function renderProjectSelects() {
   const filter = document.getElementById('task-project-filter');
   const create = document.getElementById('task-project-select');
@@ -74,6 +81,7 @@ function renderProjectSelects() {
   document.getElementById('open-task-modal').disabled = !manageable.length;
 }
 
+// syncProjectState làm giàu quyền project, nạp member và subscribe task theo từng project.
 async function syncProjectState(nextProjects) {
   projects = await Promise.all(nextProjects.map(async (project) => ({ ...project, _canManage: await projectsApi.canManageProject(project.id) })));
   const nextIds = new Set(projects.map((project) => project.id));
@@ -98,6 +106,7 @@ async function syncProjectState(nextProjects) {
   renderTasks();
 }
 
+// renderReview mở modal duyệt task, hiển thị skill bắt buộc, đề xuất AI và form override.
 function renderReview(task) {
   activeTask = task;
   const project = projects.find((item) => item.id === task.projectId);
@@ -127,13 +136,16 @@ function renderReview(task) {
   window.toggleModal('modal-task-review', true);
 }
 
+// bindEvents gắn hành vi tạo task, lọc task, cập nhật status và duyệt assignment.
 function bindEvents() {
+  // Modal và filter giúp mở form tạo task và lọc bảng theo project.
   document.querySelectorAll('[data-close-modal]').forEach((button) => button.addEventListener('click', () => window.toggleModal(button.dataset.closeModal, false)));
   document.getElementById('open-task-modal').addEventListener('click', () => window.toggleModal('modal-task', true));
   document.getElementById('task-project-filter').addEventListener('change', (event) => {
     if (event.target.value !== 'all') setActiveProject(event.target.value);
     renderTasks();
   });
+  // Form tạo task chỉ nhận thông tin công việc; AI sẽ phân tích assignment sau khi lưu.
   document.getElementById('form-task').addEventListener('submit', async (event) => {
     event.preventDefault();
     showMessage('task-form-error');
@@ -155,6 +167,7 @@ function bindEvents() {
       event.submitter.disabled = false;
     }
   });
+  // Bảng task xử lý mở review hoặc xóa task khi user có quyền quản lý.
   document.getElementById('tasks-table-body').addEventListener('click', async (event) => {
     const review = event.target.closest('.task-review');
     if (review) renderReview(tasks.find((task) => task.id === review.dataset.taskId));
@@ -163,11 +176,13 @@ function bindEvents() {
       try { await tasksApi.deleteTask(remove.dataset.taskId); } catch (error) { alert(error.message); }
     }
   });
+  // Select status cho phép manager hoặc assignee cập nhật tiến độ task.
   document.getElementById('tasks-table-body').addEventListener('change', async (event) => {
     if (!event.target.classList.contains('task-status')) return;
     try { await tasksApi.updateTask(event.target.dataset.taskId, { status: event.target.value }); }
     catch (error) { alert(error.message); }
   });
+  // Nút approve chấp nhận một ứng viên thuộc danh sách đề xuất AI.
   document.getElementById('review-ai-suggestions').addEventListener('click', async (event) => {
     const button = event.target.closest('.approve-ai');
     if (!button) return;
@@ -180,6 +195,7 @@ function bindEvents() {
       button.disabled = false;
     }
   });
+  // Form override cho phép Leader chọn thành viên khác và bắt buộc nhập lý do.
   document.getElementById('override-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
@@ -194,6 +210,7 @@ function bindEvents() {
   });
 }
 
+// init xác thực user, gắn event UI và subscribe realtime project/task.
 async function init() {
   currentUser = await requireAuth();
   if (!currentUser) return;

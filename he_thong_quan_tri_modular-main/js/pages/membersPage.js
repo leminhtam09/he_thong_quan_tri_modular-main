@@ -4,10 +4,12 @@ import { UserService } from '../services/UserService.js';
 const usersApi = UserService();
 let currentUser = null;
 
+// escapeHtml bảo vệ thông tin user trước khi render bảng bằng innerHTML.
 function escapeHtml(value) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 }
 
+// render hiển thị danh sách tài khoản, role và Skill Matrix cá nhân.
 function render(users) {
   document.getElementById('members-summary').textContent = `${users.length} tài khoản`;
   const body = document.getElementById('registered-users-table');
@@ -20,6 +22,7 @@ function render(users) {
     </tr>`).join('');
 }
 
+// init lấy user hiện tại rồi subscribe realtime danh sách users.
 async function init() {
   currentUser = await requireAuth();
   if (!currentUser) return;

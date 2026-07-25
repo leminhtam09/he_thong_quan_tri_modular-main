@@ -4,6 +4,7 @@ import { AIService } from './AIService.js';
 const firestore = new FirestoreService();
 const ai = AIService();
 
+// createTaskWithAI tạo task trước, sau đó phân tích skill và lưu đề xuất AI nếu thành công.
 async function createTaskWithAI(taskData) {
   const task = await firestore.createTask(taskData);
 
@@ -40,6 +41,7 @@ async function createTaskWithAI(taskData) {
   }
 }
 
+// TaskService gom API tạo task, theo dõi task và duyệt/override đề xuất AI.
 export function TaskService() {
   return {
     createTask: createTaskWithAI,

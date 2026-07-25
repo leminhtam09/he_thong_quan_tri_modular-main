@@ -6,11 +6,12 @@ import {
 } from 'firebase/auth';
 import { auth } from './firebase.js';
 
-// Component tương thích cho dự án React. auth.html là entry point đang được sử dụng.
+// AuthPage là component React cũ cho form đăng nhập/đăng ký bằng Firebase Auth.
 export default function AuthPage() {
   const [loginMode, setLoginMode] = useState(true);
   const [error, setError] = useState('');
 
+  // submit gửi form theo chế độ hiện tại rồi điều hướng tới dashboard hoặc onboarding.
   async function submit(event) {
     event.preventDefault();
     setError('');

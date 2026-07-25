@@ -1,3 +1,4 @@
+/* Điểm vào build Tailwind: import framework và quét class trong HTML/JS. */
 @import "tailwindcss";
 
 @source "../*.html";

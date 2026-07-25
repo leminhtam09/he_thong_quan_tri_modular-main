@@ -12,10 +12,12 @@ let members = [];
 let unsubscribeTasks = null;
 let unsubscribeMembers = null;
 
+// escapeHtml làm sạch tên project/member trước khi đưa vào HTML.
 function escapeHtml(value) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
+// render cập nhật biểu đồ hoàn thành task và thanh workload theo member.
 function render() {
   const completed = tasks.filter((task) => task.status === 'completed').length;
   const percent = tasks.length ? Math.round(completed / tasks.length * 100) : 0;
@@ -30,6 +32,7 @@ function render() {
   }).join('') : '<p class="text-sm text-slate-500">Dự án chưa có thành viên.</p>';
 }
 
+// selectProject đổi project đang phân tích và làm mới subscription task/member.
 function selectProject(projectId) {
   unsubscribeTasks?.();
   unsubscribeMembers?.();
@@ -38,6 +41,7 @@ function selectProject(projectId) {
   unsubscribeMembers = membersApi.subscribeProjectMembers(projectId, (value) => { members = value; render(); }, console.error);
 }
 
+// syncProjects đổ dữ liệu vào dropdown và giữ lựa chọn cũ nếu còn tồn tại.
 function syncProjects(nextProjects) {
   projects = nextProjects;
   const select = document.getElementById('analytics-project-select');
@@ -47,6 +51,7 @@ function syncProjects(nextProjects) {
   selectProject(select.value);
 }
 
+// init bảo vệ trang rồi gắn sự kiện chọn project và realtime projects.
 async function init() {
   if (!(await requireAuth())) return;
   document.getElementById('analytics-project-select').addEventListener('change', (event) => selectProject(event.target.value));

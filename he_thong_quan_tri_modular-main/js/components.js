@@ -1,8 +1,10 @@
+// Khi DOM sẵn sàng, dựng header và sidebar dùng chung cho các trang nghiệp vụ.
 document.addEventListener('DOMContentLoaded', () => {
   renderHeader();
   renderSidebar();
 });
 
+// renderHeader tạo thanh trên cùng, trạng thái realtime và nút đăng xuất dùng chung.
 function renderHeader() {
   const header = document.getElementById('shared-header');
   if (!header) return;
@@ -25,6 +27,7 @@ function renderHeader() {
     </div>`;
 }
 
+// renderSidebar tạo menu điều hướng và đánh dấu trang hiện tại.
 function renderSidebar() {
   const sidebar = document.getElementById('shared-sidebar');
   if (!sidebar) return;
@@ -54,6 +57,7 @@ function renderSidebar() {
     </div>`;
 }
 
+// toggleModal mở hoặc đóng modal theo id, để page module gọi trực tiếp.
 window.toggleModal = function toggleModal(modalId, show) {
   document.getElementById(modalId)?.classList.toggle('hidden', !show);
 };

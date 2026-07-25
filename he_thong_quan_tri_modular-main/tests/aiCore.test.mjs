@@ -7,6 +7,7 @@ import {
 } from '../js/services/internal/aiCore.js';
 import { normalizeSkills } from '../js/skillCatalog.js';
 
+// Bộ test này kiểm tra chuẩn hóa skill và thuật toán AI đề xuất người phù hợp.
 test('Skill Catalog loại skill không hợp lệ và không cho trùng skillId', () => {
   const skills = normalizeSkills([
     { skillId: 'react', level: 'Middle' },
